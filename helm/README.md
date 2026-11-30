@@ -8,13 +8,13 @@
 4. **An SMTP server** for sending email notifications. You may use a public SMTP server, or deploy your own in the cluster. The helm chart requires a secret containing the SMTP username and password, which is referenced in `nsconsumer.notifiers.email.auth.existingSecret` in helm/values.yaml.
 5. **A DataONE CN account service token** for the notification service to query the CN account service API. The helm chart requires a secret containing the token, which is referenced in `nsconsumer.notifiers.email.accountSvc.existingSecret` in helm/values.yaml
 
-    >[!TIP]
-    > Create the secret to hold your CN access token as follows:
-    > ```
-    > $ kubectl create secret generic <release-name>-<cn-name>-account-svc-token \
-    >   --from-literal=token=<your-token-string>
-    > # must use 'token' (without quotes) as the exact key name
-    > ```
+> [!TIP]
+> Create the secret to hold your CN access token as follows:
+> ```
+> $ kubectl create secret generic <release-name>-<cn-name>-account-svc-token \
+>   --from-literal=token=<your-token-string>
+> # must use 'token' (without quotes) as the exact key name
+> ```
 
 ## Installing and Upgrading the Helm Chart
 
