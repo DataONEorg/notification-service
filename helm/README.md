@@ -5,6 +5,16 @@
 1. **PostgreSQL database:** We recommend using [CloudNative PG](https://cloudnative-pg.io/docs). Installing CNPG Operator is beyond the scope of this document, but the process is easy - see the [DataONE K8s Cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/operators/postgres/postgres.md#cloudnativepg-operator-installation). Once the operator is running, a Postgres cluster can be created using the [dataone-cnpg Helm chart](https://github.com/DataONEorg/dataone-cnpg/pkgs/container/charts%2Fcnpg). Both of these are one-time setup steps.
 2. **RabbitMQ:** We recommend having the RabbitMQ Cluster Operator pre-installed (see the [DataONE k8s-cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/operators/rabbitmq/rabbitmq-operator.md#rabbitmq-cluster-operator-installationupgrade)), which allows the helm chart to deploy and configure its own RabbitMQ instance. Alternatively, you may provide your own K8s RabbitMQ instance, which requires setting `rmq.rmqOperator.enabled: false` in helm/values.yaml, and configuring the `rmq.rmqConnection.*` connection parameters to point to your own instance.
 3. **Traefik Ingress Controller:** See the [Traefik documentation](https://doc.traefik.io/traefik/getting-started/kubernetes/) or the [DataONE k8s-cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/control-plane/control-plane.md#ingress-controller) for installation instructions.
+4. **An SMTP server** for sending email notifications. You may use a public SMTP server, or deploy your own in the cluster. The helm chart requires a secret containing the SMTP username and password, which is referenced in `nsconsumer.notifiers.email.auth.existingSecret` in helm/values.yaml.
+5. **A DataONE CN account service token** for the notification service to query the CN account service API. The helm chart requires a secret containing the token, which is referenced in `nsconsumer.notifiers.email.accountSvc.existingSecret` in helm/values.yaml
+
+    >[!TIP]
+    > Create the secret to hold your CN access token as follows:
+    > ```
+    > $ kubectl create secret generic <release-name>-<cn-name>-account-svc-token \
+    >   --from-literal=token=<your-token-string>
+    > # must use 'token' (without quotes) as the exact key name
+    > ```
 
 ## Installing and Upgrading the Helm Chart
 
