@@ -74,8 +74,8 @@ class EventSourceRunnerTest {
     @Test
     void successfulSourcesShareAndCloseOneConnection() throws Exception {
         Configuration config = new MapConfiguration(Map.of(
-            "ns.source.eventsources.a.className", FirstSource.class.getName(),
-            "ns.source.eventsources.b.className", LastSource.class.getName()));
+            "ns.source.eventSources.a.className", FirstSource.class.getName(),
+            "ns.source.eventSources.b.className", LastSource.class.getName()));
         try (MockedConstruction<RabbitMqConnection> connections =
                  mockConstruction(RabbitMqConnection.class)) {
             EventSourceRunner.run(config);
@@ -88,10 +88,10 @@ class EventSourceRunnerTest {
     @Test
     void runsInOrderContinuesAfterFailuresAndClosesSharedConnection() throws Exception {
         Configuration config = new MapConfiguration(Map.of(
-            "ns.source.eventsources.a.className", FirstSource.class.getName(),
-            "ns.source.eventsources.b.className", FailingSource.class.getName(),
-            "ns.source.eventsources.c.className", LastSource.class.getName(),
-            "ns.source.eventsources.c.someSetting", "value"));
+            "ns.source.eventSources.a.className", FirstSource.class.getName(),
+            "ns.source.eventSources.b.className", FailingSource.class.getName(),
+            "ns.source.eventSources.c.className", LastSource.class.getName(),
+            "ns.source.eventSources.c.someSetting", "value"));
         try (MockedConstruction<RabbitMqConnection> connections =
                  mockConstruction(RabbitMqConnection.class)) {
             Exception failure = assertThrows(Exception.class, () -> EventSourceRunner.run(config));
@@ -105,11 +105,11 @@ class EventSourceRunnerTest {
     @Test
     void invalidSourcesDoNotPreventOtherSourcesFromRunning() throws Exception {
         Configuration config = new MapConfiguration(Map.of(
-            "ns.source.eventsources.a.otherSetting", "value",
-            "ns.source.eventsources.b.className", String.class.getName(),
-            "ns.source.eventsources.c.className", "no.such.Source",
-            "ns.source.eventsources.d.className", ConstructorFailure.class.getName(),
-            "ns.source.eventsources.e.className", FirstSource.class.getName()));
+            "ns.source.eventSources.a.otherSetting", "value",
+            "ns.source.eventSources.b.className", String.class.getName(),
+            "ns.source.eventSources.c.className", "no.such.Source",
+            "ns.source.eventSources.d.className", ConstructorFailure.class.getName(),
+            "ns.source.eventSources.e.className", FirstSource.class.getName()));
         try (MockedConstruction<RabbitMqConnection> connections =
                  mockConstruction(RabbitMqConnection.class)) {
             Exception failure = assertThrows(Exception.class, () -> EventSourceRunner.run(config));
@@ -125,7 +125,7 @@ class EventSourceRunnerTest {
         config.read(new StringReader("""
             ns:
               source:
-                eventsources:
+                eventSources:
                   first:
                     className: %s
                   last:
@@ -151,8 +151,8 @@ class EventSourceRunnerTest {
     @Test
     void closeFailureIsSuppressedWhenSourceFails() throws Exception {
         Configuration config = new MapConfiguration(Map.of(
-            "ns.source.eventsources.a.className", FirstSource.class.getName(),
-            "ns.source.eventsources.b.className", FailingSource.class.getName()));
+            "ns.source.eventSources.a.className", FirstSource.class.getName(),
+            "ns.source.eventSources.b.className", FailingSource.class.getName()));
         IOException closeFailure = new IOException("close failed");
         try (MockedConstruction<RabbitMqConnection> connections =
                  mockConstruction(RabbitMqConnection.class,

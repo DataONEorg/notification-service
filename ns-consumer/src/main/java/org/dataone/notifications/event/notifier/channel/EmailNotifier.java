@@ -207,14 +207,15 @@ public class EmailNotifier implements NotificationListener {
 
             message.setFrom(FROM_ADDRESS);
             message.setRecipient(Message.RecipientType.TO, recipientEmail);
+            // TODO: get subject from config/env
             message.setSubject(SUBJECT);
 
             // TODO: get body, specific to resourceType, from config/env
-            String emailText = """
-                               You subscribed to notifications for action: %s on the dataset with identifier: %s.
-                               A new version is available at: https://search-sandbox.test.dataone.org/view/%s
-                               """.formatted(resourceType, subscribedPid, newPid);
-            // TODO: get subject from config/env
+            String emailText =
+                """
+                You subscribed to notifications for action: %s on the dataset with identifier: %s.
+                A new version is available at: https://search-sandbox.test.dataone.org/view/%s
+                """.formatted(resourceType, subscribedPid, newPid);
 
             message.setText(emailText);
             Transport.send(message);

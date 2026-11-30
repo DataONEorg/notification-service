@@ -39,9 +39,16 @@ tomcat:
 nssource:
   remoteDebugEnabled: true
   schedule: "15 11 * * *"
-  eventsources:
+  eventSources:
     dataset:
-      solrQueryUrl: "http://metacatbrooke-solr-headless.brooke.svc:8983/solr/metacat-index/select-all"
+      ## NOTE: Need to set up port forwarding before installing, so that solr is available on
+      ## localhost; e.g.:
+      ##   kubectl port-forward -n brooke svc/metacatbrooke-solr-1 8983:8983
+      ## Also note that the container equivalent of 'localhost' (i.e. on the host machine where
+      ## Rancher Desktop is running) is 'host.docker.internal'
+      ##
+      solrQueryUrl: "http://host.docker.internal:8983/solr/metacat-index/select-all"
+
   ## Use 'pullPolicy: Never' to pull from locally-build images
   ##
   image:

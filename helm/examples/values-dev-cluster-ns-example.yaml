@@ -56,7 +56,7 @@ ingress:
 nssource:
   remoteDebugEnabled: true
   schedule: "15 11 * * *"
-  eventsources:
+  eventSources:
     dataset:
       solrQueryUrl: "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
   image:

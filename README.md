@@ -254,7 +254,7 @@ Here are some useful links for those unfamiliar with Jakarta EE:
     $ java -jar ./ns-source/target/ns-source-[VERSION].jar
     ```
 
-   You can add new sources under `nssource.eventsources`, each with a `className`
+   You can add new sources under `nssource.eventSources`, each with a `className`
    and any source-specific settings. Source classes must implement the `EventSource` interface, have
    a public no-argument constructor, and leave the shared `SubscriptionProcessor` open
    for the runner to close.

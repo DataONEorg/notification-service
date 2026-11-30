@@ -14,7 +14,7 @@ import java.util.TreeSet;
  */
 public class EventSourceRunner {
     private static final Logger log = LoggerFactory.getLogger(EventSourceRunner.class);
-    private static final String SOURCES_KEY = "ns.source.eventsources";
+    private static final String SOURCES_KEY = "ns.source.eventSources";
 
     public static void main(String[] args) throws Exception {
         run(NsConfig.getConfig());

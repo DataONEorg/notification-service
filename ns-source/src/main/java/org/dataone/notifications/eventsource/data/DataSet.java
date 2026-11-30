@@ -45,10 +45,10 @@ public class DataSet implements EventSource, AutoCloseable {
      */
     public DataSet() throws IOException, TimeoutException {
         solrQueryUrl =
-            NsConfig.getConfig().getString("ns.source.eventsources.dataset.solrQueryUrl");
+            NsConfig.getConfig().getString("ns.source.eventSources.dataset.solrQueryUrl");
         if (solrQueryUrl == null || solrQueryUrl.isBlank()) {
             throw new IllegalArgumentException(
-                "ns.source.eventsources.dataset.solrQueryUrl is required");
+                "ns.source.eventSources.dataset.solrQueryUrl is required");
         }
         solrQueryClient = new SolrQueryClient(solrQueryUrl);
         subscriptionProcessor = SubscriptionProcessor.getInstance();

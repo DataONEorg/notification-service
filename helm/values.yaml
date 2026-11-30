@@ -431,11 +431,11 @@ nssource:
   schedule: "15 11 * * *"
 
   ## Each source requires a className and may provide its own settings.
-  eventsources:
+  eventSources:
     dataset:
-      ## @param nssource.eventsources.dataset.className Dataset event source class
+      ## @param nssource.eventSources.dataset.className Dataset event source class
       className: "org.dataone.notifications.eventsource.data.DataSet"
-      ## @param nssource.eventsources.dataset.solrQueryUrl (REQUIRED) Solr select-all endpoint
+      ## @param nssource.eventSources.dataset.solrQueryUrl (REQUIRED) Solr select-all endpoint
       ## Example: "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
       solrQueryUrl: ""
 

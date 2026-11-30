@@ -36,7 +36,7 @@ public class DataSetTest {
             config.when(NsConfig::getConfig).thenReturn(new MapConfiguration(Map.of()));
             IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                                                            DataSet::new);
-            assertEquals("ns.source.eventsources.dataset.solrQueryUrl is required",
+            assertEquals("ns.source.eventSources.dataset.solrQueryUrl is required",
                          failure.getMessage());
         }
     }
