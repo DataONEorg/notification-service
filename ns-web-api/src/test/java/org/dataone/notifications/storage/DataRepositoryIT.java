@@ -149,7 +149,7 @@ class DataRepositoryIT {
     void getLastModificationTimesNoData() {
         assertThrows(
             NotFoundException.class,
-            () -> dataRepo.getLastModificationTimes(SubscriptionResourceType.citations));
+            () -> dataRepo.getLastModificationTimes(SubscriptionResourceType.testNoType));
     }
 
     @Test
@@ -166,7 +166,7 @@ class DataRepositoryIT {
         assertThrows(
             IllegalArgumentException.class,
             () -> dataRepo.setLastModificationTimes(
-                SubscriptionResourceType.portalMetaChanges,
+                SubscriptionResourceType.testType,
                 null));
     }
 
@@ -174,11 +174,11 @@ class DataRepositoryIT {
     void setLastModificationTimesEmptyListIsNoOp() {
         assertDoesNotThrow(
             () -> dataRepo.setLastModificationTimes(
-                SubscriptionResourceType.citations,
+                SubscriptionResourceType.testNoType,
                 new LastModificationTimes(List.of())));
         assertThrows(
             NotFoundException.class,
-            () -> dataRepo.getLastModificationTimes(SubscriptionResourceType.citations));
+            () -> dataRepo.getLastModificationTimes(SubscriptionResourceType.testNoType));
     }
 
     @Test
@@ -215,7 +215,7 @@ class DataRepositoryIT {
 
     @Test
     void setLastModificationTimesDuplicateNodeKeepsLatestTimestamp() {
-        final SubscriptionResourceType type = SubscriptionResourceType.portalMetaChanges;
+        final SubscriptionResourceType type = SubscriptionResourceType.testType;
         final String nodeId = "urn:node:DUP";
         final long now = System.currentTimeMillis();
         final long latest = now - 10_000;

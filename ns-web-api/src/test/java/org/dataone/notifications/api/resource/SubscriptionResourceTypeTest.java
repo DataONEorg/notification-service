@@ -20,21 +20,27 @@ class SubscriptionResourceTypeTest {
             SubscriptionResourceType.fromString("DATASETCHANGES"));
 
         assertEquals(
-            SubscriptionResourceType.portalMetaChanges,
-            SubscriptionResourceType.fromString("portalMetaChanges"));
+            SubscriptionResourceType.testType,
+            SubscriptionResourceType.fromString("testType"));
         assertEquals(
-            SubscriptionResourceType.portalMetaChanges,
-            SubscriptionResourceType.fromString("portal-meta-changes"));
+            SubscriptionResourceType.testType,
+            SubscriptionResourceType.fromString("test-type"));
         assertEquals(
-            SubscriptionResourceType.portalMetaChanges,
-            SubscriptionResourceType.fromString("PORTALMETACHANGES"));
+            SubscriptionResourceType.testType,
+            SubscriptionResourceType.fromString("TESTTYPE"));
+        assertEquals(
+            SubscriptionResourceType.testType,
+            SubscriptionResourceType.fromString("TEST-TYPE"));
 
         assertEquals(
-            SubscriptionResourceType.citations, SubscriptionResourceType.fromString("citations"));
+            SubscriptionResourceType.testNoType,
+            SubscriptionResourceType.fromString("testNoType"));
         assertEquals(
-            SubscriptionResourceType.citations, SubscriptionResourceType.fromString("cit-ations"));
+            SubscriptionResourceType.testNoType,
+            SubscriptionResourceType.fromString("test-no-type"));
         assertEquals(
-            SubscriptionResourceType.citations, SubscriptionResourceType.fromString("citATIONS"));
+            SubscriptionResourceType.testNoType,
+            SubscriptionResourceType.fromString("testNOTYPE"));
 
         assertThrows(
             IllegalArgumentException.class,
