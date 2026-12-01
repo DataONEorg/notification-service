@@ -556,7 +556,7 @@ nsconsumer:
       ##
       className: "org.dataone.notifications.event.notifier.channel.EmailNotifier"
 
-      ## @param nsconsumer.notifiers.email.dailyLimit Daily email limit; empty disables
+      ## @param nsconsumer.notifiers.email.dailyLimit Daily email count limit; disabled if empty
       ## Resets at midnight UTC and **on ns-consumer pod restart**
       ##
       dailyLimit: ""
@@ -576,9 +576,35 @@ nsconsumer:
       ## @param nsconsumer.notifiers.email.fromName the name to use in the "from" field
       fromName: "DataONE"
 
-      ## @param nsconsumer.notifiers.email.subject the subject line to use for email notifications
+      ## @skip nsconsumer.notifiers.email.templates Email subject & body templates by resourceType
+      ## Supported types: see {@link org.dataone.notifications.resource.SubscriptionResourceType}
+      ## Available template placeholders that will be replaced in the final subject and/or body:
+      ## {resourceType}, {subscribedPid}, {newPid}.
       ##
-      subject: "DataONE Notification"
+      ## EXAMPLES:
+      ## templates:
+      ##   datasetChanges:
+      ##     subject: "DataONE Dataset Change"
+      ##     body: |-
+      ##       You subscribed to notifications for action: {resourceType} on the resource with identifier: {subscribedPid}.
+      ##       A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
+      ##   portalMetaChanges:
+      ##     subject: "DataONE Portal Metadata Change"
+      ##     body: |-
+      ##       You subscribed to notifications for Metadata changes on the Portal with identifier: {subscribedPid}.
+      ##       A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
+      ##   citations:
+      ##     subject: "DataONE Citation"
+      ##     body: |-
+      ##       A new Citation has been created for the resource with identifier: {subscribedPid}.
+      ##
+      templates:
+        datasetChanges:
+          subject: "DataONE Dataset Change Notification"
+          body: |-
+            You are currently watching for updates to the dataset with identifier: {subscribedPid}.
+
+            A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
 
       auth:
         ## @param nsconsumer.notifiers.email.auth.existingSecret Secret holding SMTP credentials.

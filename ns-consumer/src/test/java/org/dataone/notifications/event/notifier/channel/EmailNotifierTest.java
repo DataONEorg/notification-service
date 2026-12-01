@@ -56,7 +56,7 @@ class EmailNotifierTest {
     private static final String EMAIL = "person@example.org";
     private static final String FROM_ADDRESS = "no-reply@test.dataone.org";
     private static final String FROM_NAME = "DataONE Test Notifications";
-    private static final String SUBJECT = "DataONE Test Notification";
+    private static final String SUBJECT = "DataONE Test Notification for {resourceType}";
     private static final String ACCOUNT_SERVICE_URL = "https://accounts.example.org/subjects";
 
     @Mock
@@ -69,13 +69,17 @@ class EmailNotifierTest {
     private EmailNotifier notifier;
 
     private static NsEvent event() {
-        return new NsEvent(
-            ORCID, "subscribed-pid", "new-pid",
-                           SubscriptionResourceType.datasetChanges);
+        return event(SubscriptionResourceType.datasetChanges);
     }
 
-    private static String subjectInfo(String subject, String email) {
-        return "<subjectInfo><person><subject>" + subject + "</subject><email>" + email
+    private static NsEvent event(SubscriptionResourceType resourceType) {
+        return new NsEvent(
+            ORCID, "subscribed-pid", "new-pid",
+            resourceType);
+    }
+
+    private static String subjectInfo(String subject) {
+        return "<subjectInfo><person><subject>" + subject + "</subject><email>" + EMAIL
             + "</email></person></subjectInfo>";
     }
 
@@ -91,7 +95,27 @@ class EmailNotifierTest {
             ACCOUNT_SERVICE_URL);
         when(config.getString("ns.messaging.notifiers.email.fromAddress")).thenReturn(FROM_ADDRESS);
         when(config.getString("ns.messaging.notifiers.email.fromName")).thenReturn(FROM_NAME);
-        when(config.getString("ns.messaging.notifiers.email.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.datasetChanges.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.datasetChanges.body")).thenReturn(
+                "You subscribed to notifications for action: {resourceType} on the resource "
+                    + "with identifier: {subscribedPid}. A new version is available at: "
+                    + "https://example.org/view/{newPid}");
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testNoType.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testType.body")).thenReturn(
+                "You subscribed to notifications for action: {resourceType} on the resource "
+                    + "with identifier: {subscribedPid}. A new version is available at: "
+                    + "https://example.org/view/{newPid}");
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testType.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testNoType.body")).thenReturn(
+                "You subscribed to notifications for action: {resourceType} on the resource "
+                    + "with identifier: {subscribedPid}. A new version is available at: "
+                    + "https://example.org/view/{newPid}");
         EnvironmentVariables env = new EnvironmentVariables(
             "ACCOUNT_SERVICE_BEARER_TOKEN", "myJwtToken", "EMAIL_USERNAME", "testUser",
             "EMAIL_PASSWORD", "testPassword");
@@ -166,7 +190,7 @@ class EmailNotifierTest {
         when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(
             response);
         when(response.statusCode()).thenReturn(200);
-        when(response.body()).thenReturn(subjectInfo(subscriber, EMAIL));
+        when(response.body()).thenReturn(subjectInfo(subscriber));
 
         assertEquals(EMAIL, notifier.getEmailForOrcid(subscriber).getAddress());
 
@@ -202,6 +226,32 @@ class EmailNotifierTest {
         assertSame(cause, assertThrows(IOException.class, () -> notifier.getEmailForOrcid(ORCID)));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "datasetChanges, 'DataONE Test Notification for datasetChanges', 'action: datasetChanges'",
+        "testType, 'DataONE Test Notification for testType', 'action: testType'",
+        "testNoType, 'DataONE Test Notification for testNoType', 'action: testNoType'"
+    })
+    void handleNotificationSelectsAndRendersTemplate(
+        SubscriptionResourceType resourceType,
+        String expectedSubject,
+        String expectedBody) throws Exception {
+        EmailNotifier spy = spy(notifier);
+        doReturn(new InternetAddress(EMAIL)).when(spy).getEmailForOrcid(ORCID);
+
+        try (MockedStatic<Transport> transport = mockStatic(Transport.class)) {
+            spy.handleNotification(event(resourceType));
+
+            ArgumentCaptor<Message> message = ArgumentCaptor.forClass(Message.class);
+            transport.verify(() -> Transport.send(message.capture()));
+            MimeMessage sent = (MimeMessage) message.getValue();
+            assertEquals(expectedSubject, sent.getSubject());
+            String body = sent.getContent().toString();
+            assertTrue(body.contains(expectedBody));
+            assertTrue(body.contains("new-pid"));
+        }
+    }
+
     @Test
     void getEmailForOrcidRestoresInterruptedStatus() throws Exception {
         InterruptedException cause = new InterruptedException("interrupted");
@@ -235,11 +285,25 @@ class EmailNotifierTest {
                     Message.RecipientType.TO)[0]).getAddress());
             assertEquals(FROM_ADDRESS, ((InternetAddress) sent.getFrom()[0]).getAddress());
             assertEquals(FROM_NAME, ((InternetAddress) sent.getFrom()[0]).getPersonal());
-            assertEquals(SUBJECT, sent.getSubject());
+            assertEquals("DataONE Test Notification for datasetChanges", sent.getSubject());
             assertTrue(sent.getContent().toString().contains("datasetChanges"));
             assertTrue(sent.getContent().toString().contains("subscribed-pid"));
             assertTrue(sent.getContent().toString().contains("new-pid"));
             verify(spy).getEmailForOrcid(ORCID);
+        }
+    }
+
+    @Test
+    void constructorRejectsMissingResourceTemplate() {
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.datasetChanges.body")).thenReturn(" ");
+
+        try (MockedStatic<NsConfig> nsConfig = mockStatic(NsConfig.class)) {
+            nsConfig.when(NsConfig::getConfig).thenReturn(config);
+            IllegalStateException error =
+                assertThrows(IllegalStateException.class, () -> new EmailNotifier(client));
+            assertTrue(error.getMessage().contains(
+                "ns.messaging.notifiers.email.templates.datasetChanges.body"));
         }
     }
 

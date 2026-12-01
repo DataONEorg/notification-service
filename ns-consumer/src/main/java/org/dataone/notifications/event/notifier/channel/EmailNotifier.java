@@ -21,18 +21,24 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
+import org.apache.commons.configuration2.Configuration;
 import org.dataone.notifications.NsConfig;
 import org.dataone.notifications.event.NsEventMessage;
 import org.dataone.notifications.event.notifier.NotificationDeferredException;
 import org.dataone.notifications.event.notifier.NotificationListener;
 import org.dataone.notifications.exception.NotificationDeliveryException;
 import org.dataone.notifications.exception.UnsupportedResourceTypeException;
+import org.dataone.notifications.resource.SubscriptionResourceType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
@@ -44,12 +50,10 @@ import org.xml.sax.SAXException;
 @Default
 public class EmailNotifier implements NotificationListener {
     private static final Logger log = LoggerFactory.getLogger(EmailNotifier.class);
+    private static final List<SubscriptionResourceType> TEMPLATE_RESOURCE_TYPES =
+        Arrays.stream(SubscriptionResourceType.values()).toList();
     private static final Duration A_S_HTTP_TIMEOUT_SEC = Duration.ofSeconds(NsConfig.getConfig()
-                                                                                .getInt(
-                                                                                    "ns.messaging"
-                                                                                        +
-                                                                                        ".notifiers.email.accountSvc.connectTimeoutSec",
-                                                                                    10));
+        .getInt("ns.messaging.notifiers.email.accountSvc.connectTimeoutSec", 10));
     private static final HttpClient A_S_HTTP_CLIENT =
         HttpClient.newBuilder().connectTimeout(A_S_HTTP_TIMEOUT_SEC).build();
     private static final DocumentBuilderFactory DOC_BUILDER_FACTORY = newSecureDbf();
@@ -61,7 +65,7 @@ public class EmailNotifier implements NotificationListener {
             throw new IllegalStateException("Unable to create DocumentBuilder", e);
         }
     });
-    private final String SUBJECT;
+    private final Map<SubscriptionResourceType, EmailTemplate> templates;
     private final String A_S_URL;
     private final String BEARER_TOKEN;
     private final InternetAddress FROM_ADDRESS;
@@ -129,9 +133,39 @@ public class EmailNotifier implements NotificationListener {
                 NsConfig.getConfig().getString("ns.messaging.notifiers.email.fromAddress"),
                 NsConfig.getConfig().getString("ns.messaging.notifiers.email.fromName")
         );
-        SUBJECT = NsConfig.getConfig().getString("ns.messaging.notifiers.email.subject");
-        log.debug("EmailNotifier initialized with FROM_ADDRESS: {} and SUBJECT: {}",
-                  FROM_ADDRESS, SUBJECT);
+        templates = loadEmailTemplates(NsConfig.getConfig());
+        log.debug("EmailNotifier initialized with FROM_ADDRESS: {}", FROM_ADDRESS);
+    }
+
+    private static Map<SubscriptionResourceType, EmailTemplate> loadEmailTemplates(
+        Configuration config) {
+        Map<SubscriptionResourceType, EmailTemplate> templates =
+            new EnumMap<>(SubscriptionResourceType.class);
+        for (SubscriptionResourceType resourceType : TEMPLATE_RESOURCE_TYPES) {
+            String prefix = "ns.messaging.notifiers.email.templates." + resourceType.name();
+            templates.put(resourceType, new EmailTemplate(
+                requiredTemplateValue(config, prefix + ".subject"),
+                requiredTemplateValue(config, prefix + ".body")));
+        }
+        return Map.copyOf(templates);
+    }
+
+    private static String requiredTemplateValue(Configuration config, String key) {
+        String value = config.getString(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException(
+                "Required email template configuration is missing or blank: " + key);
+        }
+        return value;
+    }
+
+    private record EmailTemplate(String subject, String body) {
+        String render(String template, NsEventMessage.NsEvent event) {
+            return template
+                .replace("{resourceType}", event.SubscriptionResourceType().name())
+                .replace("{subscribedPid}", String.valueOf(event.subscribedPid()))
+                .replace("{newPid}", String.valueOf(event.newPid()));
+        }
     }
 
     /**
@@ -213,23 +247,18 @@ public class EmailNotifier implements NotificationListener {
         try {
             MimeMessage message = new MimeMessage(session);
 
+            EmailTemplate template = templates.get(event.SubscriptionResourceType());
+            if (template == null) {
+                throw new IllegalStateException(
+                    "No email template configured for resource type: "
+                        + event.SubscriptionResourceType());
+            }
             recipientEmail = getEmailForOrcid(event.subscriberId());
-            String resourceType = event.SubscriptionResourceType().name();
-            String subscribedPid = event.subscribedPid();
-            String newPid = event.newPid();
 
             message.setFrom(FROM_ADDRESS);
             message.setRecipient(Message.RecipientType.TO, recipientEmail);
-            message.setSubject(SUBJECT);
-
-            // TODO: get body, specific to resourceType, from config/env
-            String emailText = """
-                               You subscribed to notifications for action: %s on the dataset with identifier: %s.
-                               A new version is available at: https://search-sandbox.test.dataone.org/view/%s
-                               """.formatted(resourceType, subscribedPid, newPid);
-            // TODO: get subject from config/env
-
-            message.setText(emailText);
+            message.setSubject(template.render(template.subject(), event));
+            message.setText(template.render(template.body(), event));
             Transport.send(message);
             log.debug("Email sent to recipientEmail: {} for event: {}", recipientEmail, event);
         } catch (Exception e) {

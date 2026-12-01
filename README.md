@@ -21,7 +21,6 @@ Use the [DataONE discussions](https://github.com/DataONEorg/dataone/discussions)
   - [Interactive Web Page](#interactive-web-page)
   - [From the Command Line](#from-the-command-line)
 - [Getting Started - Running Notification Service Yourself](#getting-started---running-notification-service-yourself)
-  - [Running in a Kubernetes Cluster](#running-in-a-kubernetes-cluster)
 - [Developer Guide](#developer-guide)
   - [Development build](#development-build)
   - [Local Environment](#local-environment)
@@ -84,6 +83,16 @@ $ curl --request DELETE "${BASE_URL}/notifications/v1/datasetChanges/{pid}" \
 The simplest way to try out the notification service is to use the Helm chart to deploy in a Kubernetes ("K8s") cluster - see the [Helm Chart README](helm/README.md).
 
 (It is also possible to run locally on your development machine (see [Appendix 2](#appendix-2-building-and-running-on-a-localhost-web-application-server)), although this approach is not well tested or supported.)
+
+## Configuring Email Notifications
+
+MetacatUI users can "Watch" or subscribe to different types of changes. The available list of change events is defined in [`SubscriptionResourceType`](ns-common/src/main/java/org/dataone/notifications/resource/SubscriptionResourceType.java). For example, `datasetChanges` is a resource type that allows users to subscribe to notifications about changes to a dataset.
+
+Each configured resource type must have a non-blank email `subject` and `body` template defined in the Helm chart values.yaml file (or in the YAML configuration for non-Helm deployments). The templates can include placeholders that will be replaced with actual values when the email is sent. The supported placeholders are listed in the `nsconsumer.notifiers.email.templates` section of the values.yaml file.
+
+If you need to limit email attempts per day, you can set `nsconsumer.notifiers.email.dailyLimit` to a positive integer. An empty value disables the limit. When the quota is exhausted, the consumer requeues unacknowledged messages and pauses its entire queue subscription until midnight UTC. However - note the limit is also reset on process restart (or pod restart in k8s) - so should not be relied upon for mission-critical rate limiting.
+
+For non-Helm deployments, set `ns.messaging.notifiers.email.dailyLimit` in the YAML configuration or set `NS_MESSAGING_NOTIFIERS_EMAIL_DAILYLIMIT` in the environment. Configure template values under `ns.messaging.notifiers.email.templates.<resourceType>` in YAML.
 
 ## Developer Guide
 
