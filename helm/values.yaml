@@ -556,6 +556,11 @@ nsconsumer:
       ##
       className: "org.dataone.notifications.event.notifier.channel.EmailNotifier"
 
+      ## @param nsconsumer.notifiers.email.dailyLimit Daily email limit; empty disables
+      ## Resets at midnight UTC and **on ns-consumer pod restart**
+      ##
+      dailyLimit: ""
+
       ## @param nsconsumer.notifiers.email.host SMTP server hostname to use for sending emails.
       ##
       host: ADD_HOST

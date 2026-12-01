@@ -138,6 +138,7 @@ helm upgrade --install ns -n notify --create-namespace \
 | `nsconsumer.extraJavaOpts`                                | Optional additional Java options to be passed to the JVM              | `["-XX:MaxRAMPercentage=75"]`                                                                                                                  |
 | `nsconsumer.notifiers.email.className`                    | class name of the email notifier to be loaded.                        | `org.dataone.notifications.event.notifier.channel.EmailNotifier`                                                                               |
 | `nsconsumer.notifiers.email.host`                         | SMTP server hostname to use for sending emails.                       | `ADD_HOST`                                                                                                                                     |
+| `nsconsumer.notifiers.email.dailyLimit`                   | Per-process daily email attempt limit; empty disables it. Resets at midnight UTC and on restart. | `""` |
 | `nsconsumer.notifiers.email.port`                         | the SMTP server port to use for sending emails.                       | `1025`                                                                                                                                         |
 | `nsconsumer.notifiers.email.fromAddress`                  | email address to use as the "from" address                            | `do-not-reply@dataone.org`                                                                                                                     |
 | `nsconsumer.notifiers.email.fromName`                     | the name to use in the "from" field                                   | `DataONE`                                                                                                                                      |
@@ -149,6 +150,16 @@ helm upgrade --install ns -n notify --create-namespace \
 | `nsconsumer.notifiers.email.accountSvc.existingSecret`    | name of Secret for API token                                          | `""`                                                                                                                                           |
 | `nsconsumer.notifiers.email.accountSvc.userAgent`         | User-Agent string for API requests                                    | `DataONE notification-service/1.0`                                                                                                             |
 | `nsconsumer.notifiers.email.accountSvc.connectTimeoutSec` | API connect timeout                                                   | `10`                                                                                                                                           |
+
+Set `nsconsumer.notifiers.email.dailyLimit` to a positive integer to limit email attempts per
+consumer process. An empty value disables the limit. A slot is reserved before account lookup and
+SMTP, so failed attempts count. The counter resets at midnight UTC and on process restart; multiple
+replicas each have their own limit. When exhausted, the consumer requeues unacknowledged messages
+and pauses its entire queue subscription until midnight UTC. Replayed events can duplicate
+notifications already delivered by other listeners.
+
+For non-Helm deployments, set `ns.messaging.notifiers.email.dailyLimit` in the YAML configuration
+or `NS_MESSAGING_NOTIFIERS_EMAIL_DAILYLIMIT` in the environment.
 
 ### RabbitMQ Connection Configuration
 

@@ -13,7 +13,9 @@ public interface NotificationListener {
      * @return  A string containing the subscriber's identifier, if the notification was
      *                     successfully sent. If the notification failed, an exception is thrown.
      * @throws NotificationDeliveryException delivery cannot be completed
+     * @throws NotificationDeferredException delivery should be retried later
      */
     String handleNotification(NsEventMessage.NsEvent event)
-        throws UnsupportedResourceTypeException, NotificationDeliveryException;
+        throws UnsupportedResourceTypeException, NotificationDeliveryException,
+        NotificationDeferredException;
 }

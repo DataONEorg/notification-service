@@ -8,6 +8,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.apache.commons.configuration2.Configuration;
 import org.dataone.notifications.NsConfig;
 import org.dataone.notifications.event.NsEventMessage.NsEvent;
+import org.dataone.notifications.event.notifier.NotificationDeferredException;
 import org.dataone.notifications.exception.NotificationDeliveryException;
 import org.dataone.notifications.resource.SubscriptionResourceType;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -78,6 +85,7 @@ class EmailNotifierTest {
             .when(config.getInt("ns.messaging.notifiers.email.accountSvc.connectTimeoutSec", 10))
             .thenReturn(10);
         when(config.getString("ns.messaging.notifiers.email.host")).thenReturn("smtp.example.org");
+        when(config.getString("ns.messaging.notifiers.email.dailyLimit", "")).thenReturn("");
         when(config.getString("ns.messaging.notifiers.email.port", "1025")).thenReturn("1025");
         when(config.getString("ns.messaging.notifiers.email.accountSvc.url")).thenReturn(
             ACCOUNT_SERVICE_URL);
@@ -266,5 +274,84 @@ class EmailNotifierTest {
             assertSame(cause, error.getCause());
             assertTrue(error.getMessage().contains(EMAIL));
         }
+    }
+
+    @Test
+    void dailyQuotaLimitsReservationsAndReportsNextMidnightUtc()
+        throws NotificationDeferredException {
+        Instant beforeMidnight = Instant.parse("2026-11-30T23:59:59Z");
+        EmailNotifier.DailyEmailQuota quota =
+            new EmailNotifier.DailyEmailQuota("2", Clock.fixed(beforeMidnight, ZoneOffset.UTC));
+        quota.reserve();
+        quota.reserve();
+        NotificationDeferredException deferred =
+            assertThrows(NotificationDeferredException.class, quota::reserve);
+        assertEquals(Instant.parse("2026-12-01T00:00:00Z"), deferred.retryAt());
+
+    }
+
+    @Test
+    void dailyQuotaResetsOnSameInstance() throws NotificationDeferredException {
+        var now = new java.util.concurrent.atomic.AtomicReference<>(
+            Instant.parse("2026-11-30T23:59:59Z"));
+        Clock clock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now.get(); }
+        };
+        EmailNotifier.DailyEmailQuota quota = new EmailNotifier.DailyEmailQuota("1", clock);
+        quota.reserve();
+        assertThrows(NotificationDeferredException.class, quota::reserve);
+        now.set(Instant.parse("2026-12-01T00:00:00Z"));
+        quota.reserve();
+        assertThrows(NotificationDeferredException.class, quota::reserve);
+    }
+
+    @Test
+    void dailyQuotaIsThreadSafe() throws Exception {
+        EmailNotifier.DailyEmailQuota quota =
+            new EmailNotifier.DailyEmailQuota("10", Clock.systemUTC());
+        AtomicInteger reserved = new AtomicInteger();
+        try (var executor = Executors.newFixedThreadPool(8)) {
+            for (int i = 0; i < 100; i++) {
+                executor.submit(() -> {
+                    try {
+                        quota.reserve();
+                        reserved.incrementAndGet();
+                    } catch (NotificationDeferredException expected) {
+                        // Expected after the tenth reservation.
+                    }
+                });
+            }
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
+        assertEquals(10, reserved.get());
+    }
+
+    @Test
+    void absentLimitIsUnlimitedAndInvalidLimitsAreRejected() throws NotificationDeferredException {
+        EmailNotifier.DailyEmailQuota quota = new EmailNotifier.DailyEmailQuota("", Clock.systemUTC());
+        for (int i = 0; i < 1001; i++) {
+            quota.reserve();
+        }
+        for (String value : new String[] {"0", "-1", "abc", "1.5", " "}) {
+            assertThrows(IllegalArgumentException.class,
+                () -> new EmailNotifier.DailyEmailQuota(value, Clock.systemUTC()));
+        }
+    }
+
+    @Test
+    void failedDeliveryConsumesSlotAndDeferredDeliverySkipsLookup() throws Exception {
+        when(config.getString("ns.messaging.notifiers.email.dailyLimit", "")).thenReturn("1");
+        EmailNotifier limited;
+        try (MockedStatic<NsConfig> nsConfig = mockStatic(NsConfig.class)) {
+            nsConfig.when(NsConfig::getConfig).thenReturn(config);
+            limited = spy(new EmailNotifier(client));
+        }
+        doThrow(new IOException("lookup failed")).when(limited).getEmailForOrcid(ORCID);
+        assertThrows(NotificationDeliveryException.class, () -> limited.handleNotification(event()));
+        assertThrows(NotificationDeferredException.class, () -> limited.handleNotification(event()));
+        verify(limited).getEmailForOrcid(ORCID);
     }
 }

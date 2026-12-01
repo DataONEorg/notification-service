@@ -26,6 +26,7 @@ ns:
     notifiers:
       email:
         className: {{ .Values.nsconsumer.notifiers.email.className }}
+        dailyLimit: {{ .Values.nsconsumer.notifiers.email.dailyLimit | quote }}
         host: {{ .Values.nsconsumer.notifiers.email.host | default "localhost" }}
         port: {{ .Values.nsconsumer.notifiers.email.port | default 1025 }}
         fromName: {{ .Values.nsconsumer.notifiers.email.fromName | default "DataONE Notification Service" }}
