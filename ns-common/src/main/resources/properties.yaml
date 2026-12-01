@@ -41,11 +41,27 @@ ns:
     notifiers:
       email:
         className: "org.dataone.notifications.event.notifier.channel.EmailNotifier"
+        dailyLimit: "1000"
         host: nsmailpit
         port: 1025
         fromName: "DataONE Notifications"
         fromAddress: "do-not-reply@dataone.org"
-        subject: "DataONE Notification"
+        templates:
+          datasetChanges:
+            subject: "DataONE Test datasetChanges Notification"
+            body: |-
+              You subscribed to notifications for datasetChanges action: {resourceType} on the resource with identifier: {subscribedPid}.
+              A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
+          testType:
+            subject: "DataONE Test Notification for testType"
+            body: |-
+              You subscribed to notifications for testType action: {resourceType} on the resource with identifier: {subscribedPid}.
+              A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
+          testNoType:
+            subject: "DataONE Test Notification for testNoType"
+            body: |-
+              You subscribed to notifications for testNoType action: {resourceType} on the resource with identifier: {subscribedPid}.
+              A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
         accountSvc:
           url: "https://cn-sandbox.test.dataone.org/cn/v2/accounts"
           userAgent: "DataONE notification-service/1.0"

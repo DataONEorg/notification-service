@@ -32,11 +32,13 @@ ns:
     notifiers:
       email:
         className: {{ .Values.nsconsumer.notifiers.email.className }}
+        dailyLimit: {{ .Values.nsconsumer.notifiers.email.dailyLimit | quote }}
         host: {{ .Values.nsconsumer.notifiers.email.host | default "localhost" }}
         port: {{ .Values.nsconsumer.notifiers.email.port | default 1025 }}
         fromName: {{ .Values.nsconsumer.notifiers.email.fromName | default "DataONE Notification Service" }}
         fromAddress: {{ .Values.nsconsumer.notifiers.email.fromAddress | default "do-not-reply@dataone.org" }}
-        subject: {{ .Values.nsconsumer.notifiers.email.subject | default "DataONE Notification" }}
+        templates:
+          {{- .Values.nsconsumer.notifiers.email.templates | toYaml | nindent 10 }}
         accountSvc:
           url: {{ .Values.nsconsumer.notifiers.email.accountSvc.url }}
           userAgent: {{ .Values.nsconsumer.notifiers.email.accountSvc.userAgent }}

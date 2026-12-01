@@ -5,6 +5,7 @@ import org.dataone.notifications.NsConfig;
 import org.dataone.notifications.event.NsEventMessage;
 import org.dataone.notifications.event.NsEventMessage.NsEvent;
 import org.dataone.notifications.event.notifier.NotificationListener;
+import org.dataone.notifications.event.notifier.NotificationDeferredException;
 import org.dataone.notifications.exception.NotificationDeliveryException;
 import org.dataone.notifications.exception.UnsupportedResourceTypeException;
 import org.dataone.notifications.resource.SubscriptionResourceType;
@@ -18,11 +19,11 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -49,7 +50,7 @@ class NsEventProcessorTest {
     }
 
     @Test
-    void process_dispatchesDeserializedEventToAllListeners() {
+    void process_dispatchesDeserializedEventToAllListeners() throws NotificationDeferredException {
         try (MockedConstruction<FirstListener> first = mockConstruction(FirstListener.class);
              MockedConstruction<SecondListener> second = mockConstruction(SecondListener.class)) {
 
@@ -69,7 +70,8 @@ class NsEventProcessorTest {
     }
 
     @Test
-    void constructor_skipsInvalidClassNames_andRegistersValidOnes() {
+    void constructor_skipsInvalidClassNames_andRegistersValidOnes()
+        throws NotificationDeferredException {
         try (MockedConstruction<FirstListener> first = mockConstruction(FirstListener.class)) {
 
             NsEventProcessor processor = new NsEventProcessor(nsConfig(new String[][]{
@@ -85,7 +87,8 @@ class NsEventProcessorTest {
     }
 
     @Test
-    void process_unsupportedResourceType_continuesToNextListener() {
+    void process_unsupportedResourceType_continuesToNextListener()
+        throws NotificationDeferredException {
         try (
             MockedConstruction<FirstListener> first = mockConstruction(
                 FirstListener.class, (mock, _) -> when(mock.handleNotification(any())).thenThrow(
@@ -105,7 +108,7 @@ class NsEventProcessorTest {
     }
 
     @Test
-    void process_deliveryFailure_continuesToNextListener() {
+    void process_deliveryFailure_continuesToNextListener() throws NotificationDeferredException {
         try (
             MockedConstruction<FirstListener> first = mockConstruction(
                 FirstListener.class, (mock, _) -> when(mock.handleNotification(any())).thenThrow(
@@ -122,6 +125,25 @@ class NsEventProcessorTest {
             verify(first.constructed().getFirst()).handleNotification(EVENT);
             verify(second.constructed().getFirst()).handleNotification(EVENT);
         }
+    }
+
+    @Test
+    void process_propagatesDeferral() {
+        NotificationDeferredException deferred =
+            new NotificationDeferredException("retry later", Instant.parse("2030-01-01T00:00:00Z"));
+        try (MockedConstruction<FirstListener> first = mockConstruction(
+            FirstListener.class, (mock, _) -> when(mock.handleNotification(any())).thenThrow(deferred))) {
+            NsEventProcessor processor = new NsEventProcessor(
+                nsConfig(new String[][] {{FirstListener.listenerName, FirstListener.class.getName()}}));
+            assertEquals(deferred,
+                assertThrows(NotificationDeferredException.class, () -> processor.process(EVENT_JSON)));
+        }
+    }
+
+    @Test
+    void constructor_rejectsInvalidListenerConfiguration() {
+        assertThrows(IllegalStateException.class, () -> new NsEventProcessor(
+            nsConfig(new String[][] {{"invalid", InvalidConfigListener.class.getName()}})));
     }
 
     @Test
@@ -177,6 +199,18 @@ class NsEventProcessorTest {
         @Override
         public String handleNotification(NsEvent event) {
             throw new AssertionError("should be mocked");
+        }
+
+    }
+
+    public static class InvalidConfigListener implements NotificationListener {
+        public InvalidConfigListener() {
+            throw new IllegalArgumentException("bad limit");
+        }
+
+        @Override
+        public String handleNotification(NsEvent event) {
+            throw new AssertionError("should not be called");
         }
     }
 

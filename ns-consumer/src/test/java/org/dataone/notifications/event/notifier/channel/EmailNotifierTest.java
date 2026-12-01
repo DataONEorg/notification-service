@@ -8,6 +8,7 @@ import jakarta.mail.internet.MimeMessage;
 import org.apache.commons.configuration2.Configuration;
 import org.dataone.notifications.NsConfig;
 import org.dataone.notifications.event.NsEventMessage.NsEvent;
+import org.dataone.notifications.event.notifier.NotificationDeferredException;
 import org.dataone.notifications.exception.NotificationDeliveryException;
 import org.dataone.notifications.resource.SubscriptionResourceType;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -49,7 +56,7 @@ class EmailNotifierTest {
     private static final String EMAIL = "person@example.org";
     private static final String FROM_ADDRESS = "no-reply@test.dataone.org";
     private static final String FROM_NAME = "DataONE Test Notifications";
-    private static final String SUBJECT = "DataONE Test Notification";
+    private static final String SUBJECT = "DataONE Test Notification for {resourceType}";
     private static final String ACCOUNT_SERVICE_URL = "https://accounts.example.org/subjects";
 
     @Mock
@@ -62,13 +69,17 @@ class EmailNotifierTest {
     private EmailNotifier notifier;
 
     private static NsEvent event() {
-        return new NsEvent(
-            ORCID, "subscribed-pid", "new-pid",
-                           SubscriptionResourceType.datasetChanges);
+        return event(SubscriptionResourceType.datasetChanges);
     }
 
-    private static String subjectInfo(String subject, String email) {
-        return "<subjectInfo><person><subject>" + subject + "</subject><email>" + email
+    private static NsEvent event(SubscriptionResourceType resourceType) {
+        return new NsEvent(
+            ORCID, "subscribed-pid", "new-pid",
+            resourceType);
+    }
+
+    private static String subjectInfo(String subject) {
+        return "<subjectInfo><person><subject>" + subject + "</subject><email>" + EMAIL
             + "</email></person></subjectInfo>";
     }
 
@@ -78,12 +89,33 @@ class EmailNotifierTest {
             .when(config.getInt("ns.messaging.notifiers.email.accountSvc.connectTimeoutSec", 10))
             .thenReturn(10);
         when(config.getString("ns.messaging.notifiers.email.host")).thenReturn("smtp.example.org");
+        when(config.getString("ns.messaging.notifiers.email.dailyLimit", "")).thenReturn("");
         when(config.getString("ns.messaging.notifiers.email.port", "1025")).thenReturn("1025");
         when(config.getString("ns.messaging.notifiers.email.accountSvc.url")).thenReturn(
             ACCOUNT_SERVICE_URL);
         when(config.getString("ns.messaging.notifiers.email.fromAddress")).thenReturn(FROM_ADDRESS);
         when(config.getString("ns.messaging.notifiers.email.fromName")).thenReturn(FROM_NAME);
-        when(config.getString("ns.messaging.notifiers.email.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.datasetChanges.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.datasetChanges.body")).thenReturn(
+                "You subscribed to notifications for action: {resourceType} on the resource "
+                    + "with identifier: {subscribedPid}. A new version is available at: "
+                    + "https://example.org/view/{newPid}");
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testNoType.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testType.body")).thenReturn(
+                "You subscribed to notifications for action: {resourceType} on the resource "
+                    + "with identifier: {subscribedPid}. A new version is available at: "
+                    + "https://example.org/view/{newPid}");
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testType.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.testNoType.body")).thenReturn(
+                "You subscribed to notifications for action: {resourceType} on the resource "
+                    + "with identifier: {subscribedPid}. A new version is available at: "
+                    + "https://example.org/view/{newPid}");
         EnvironmentVariables env = new EnvironmentVariables(
             "ACCOUNT_SERVICE_BEARER_TOKEN", "myJwtToken", "EMAIL_USERNAME", "testUser",
             "EMAIL_PASSWORD", "testPassword");
@@ -158,7 +190,7 @@ class EmailNotifierTest {
         when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(
             response);
         when(response.statusCode()).thenReturn(200);
-        when(response.body()).thenReturn(subjectInfo(subscriber, EMAIL));
+        when(response.body()).thenReturn(subjectInfo(subscriber));
 
         assertEquals(EMAIL, notifier.getEmailForOrcid(subscriber).getAddress());
 
@@ -194,6 +226,32 @@ class EmailNotifierTest {
         assertSame(cause, assertThrows(IOException.class, () -> notifier.getEmailForOrcid(ORCID)));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "datasetChanges, 'DataONE Test Notification for datasetChanges', 'action: datasetChanges'",
+        "testType, 'DataONE Test Notification for testType', 'action: testType'",
+        "testNoType, 'DataONE Test Notification for testNoType', 'action: testNoType'"
+    })
+    void handleNotificationSelectsAndRendersTemplate(
+        SubscriptionResourceType resourceType,
+        String expectedSubject,
+        String expectedBody) throws Exception {
+        EmailNotifier spy = spy(notifier);
+        doReturn(new InternetAddress(EMAIL)).when(spy).getEmailForOrcid(ORCID);
+
+        try (MockedStatic<Transport> transport = mockStatic(Transport.class)) {
+            spy.handleNotification(event(resourceType));
+
+            ArgumentCaptor<Message> message = ArgumentCaptor.forClass(Message.class);
+            transport.verify(() -> Transport.send(message.capture()));
+            MimeMessage sent = (MimeMessage) message.getValue();
+            assertEquals(expectedSubject, sent.getSubject());
+            String body = sent.getContent().toString();
+            assertTrue(body.contains(expectedBody));
+            assertTrue(body.contains("new-pid"));
+        }
+    }
+
     @Test
     void getEmailForOrcidRestoresInterruptedStatus() throws Exception {
         InterruptedException cause = new InterruptedException("interrupted");
@@ -227,11 +285,25 @@ class EmailNotifierTest {
                     Message.RecipientType.TO)[0]).getAddress());
             assertEquals(FROM_ADDRESS, ((InternetAddress) sent.getFrom()[0]).getAddress());
             assertEquals(FROM_NAME, ((InternetAddress) sent.getFrom()[0]).getPersonal());
-            assertEquals(SUBJECT, sent.getSubject());
+            assertEquals("DataONE Test Notification for datasetChanges", sent.getSubject());
             assertTrue(sent.getContent().toString().contains("datasetChanges"));
             assertTrue(sent.getContent().toString().contains("subscribed-pid"));
             assertTrue(sent.getContent().toString().contains("new-pid"));
             verify(spy).getEmailForOrcid(ORCID);
+        }
+    }
+
+    @Test
+    void constructorRejectsMissingResourceTemplate() {
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.datasetChanges.body")).thenReturn(" ");
+
+        try (MockedStatic<NsConfig> nsConfig = mockStatic(NsConfig.class)) {
+            nsConfig.when(NsConfig::getConfig).thenReturn(config);
+            IllegalStateException error =
+                assertThrows(IllegalStateException.class, () -> new EmailNotifier(client));
+            assertTrue(error.getMessage().contains(
+                "ns.messaging.notifiers.email.templates.datasetChanges.body"));
         }
     }
 
@@ -266,5 +338,84 @@ class EmailNotifierTest {
             assertSame(cause, error.getCause());
             assertTrue(error.getMessage().contains(EMAIL));
         }
+    }
+
+    @Test
+    void dailyQuotaLimitsReservationsAndReportsNextMidnightUtc()
+        throws NotificationDeferredException {
+        Instant beforeMidnight = Instant.parse("2026-11-30T23:59:59Z");
+        EmailNotifier.DailyEmailQuota quota =
+            new EmailNotifier.DailyEmailQuota("2", Clock.fixed(beforeMidnight, ZoneOffset.UTC));
+        quota.reserve();
+        quota.reserve();
+        NotificationDeferredException deferred =
+            assertThrows(NotificationDeferredException.class, quota::reserve);
+        assertEquals(Instant.parse("2026-12-01T00:00:00Z"), deferred.retryAt());
+
+    }
+
+    @Test
+    void dailyQuotaResetsOnSameInstance() throws NotificationDeferredException {
+        var now = new java.util.concurrent.atomic.AtomicReference<>(
+            Instant.parse("2026-11-30T23:59:59Z"));
+        Clock clock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now.get(); }
+        };
+        EmailNotifier.DailyEmailQuota quota = new EmailNotifier.DailyEmailQuota("1", clock);
+        quota.reserve();
+        assertThrows(NotificationDeferredException.class, quota::reserve);
+        now.set(Instant.parse("2026-12-01T00:00:00Z"));
+        quota.reserve();
+        assertThrows(NotificationDeferredException.class, quota::reserve);
+    }
+
+    @Test
+    void dailyQuotaIsThreadSafe() throws Exception {
+        EmailNotifier.DailyEmailQuota quota =
+            new EmailNotifier.DailyEmailQuota("10", Clock.systemUTC());
+        AtomicInteger reserved = new AtomicInteger();
+        try (var executor = Executors.newFixedThreadPool(8)) {
+            for (int i = 0; i < 100; i++) {
+                executor.submit(() -> {
+                    try {
+                        quota.reserve();
+                        reserved.incrementAndGet();
+                    } catch (NotificationDeferredException expected) {
+                        // Expected after the tenth reservation.
+                    }
+                });
+            }
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
+        assertEquals(10, reserved.get());
+    }
+
+    @Test
+    void absentLimitIsUnlimitedAndInvalidLimitsAreRejected() throws NotificationDeferredException {
+        EmailNotifier.DailyEmailQuota quota = new EmailNotifier.DailyEmailQuota("", Clock.systemUTC());
+        for (int i = 0; i < 1001; i++) {
+            quota.reserve();
+        }
+        for (String value : new String[] {"0", "-1", "abc", "1.5", " "}) {
+            assertThrows(IllegalArgumentException.class,
+                () -> new EmailNotifier.DailyEmailQuota(value, Clock.systemUTC()));
+        }
+    }
+
+    @Test
+    void failedDeliveryConsumesSlotAndDeferredDeliverySkipsLookup() throws Exception {
+        when(config.getString("ns.messaging.notifiers.email.dailyLimit", "")).thenReturn("1");
+        EmailNotifier limited;
+        try (MockedStatic<NsConfig> nsConfig = mockStatic(NsConfig.class)) {
+            nsConfig.when(NsConfig::getConfig).thenReturn(config);
+            limited = spy(new EmailNotifier(client));
+        }
+        doThrow(new IOException("lookup failed")).when(limited).getEmailForOrcid(ORCID);
+        assertThrows(NotificationDeliveryException.class, () -> limited.handleNotification(event()));
+        assertThrows(NotificationDeferredException.class, () -> limited.handleNotification(event()));
+        verify(limited).getEmailForOrcid(ORCID);
     }
 }

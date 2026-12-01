@@ -71,10 +71,17 @@ nsconsumer:
 
   notifiers:
     email:
+      ## @param nsconsumer.notifiers.email.dailyLimit Daily email limit; empty disables
+      ## Resets at midnight UTC and **on ns-consumer pod restart**
+      ##
+      dailyLimit: 1000
+
       # @param nsconsumer.email.host The hostname of the SMTP server to use for sending emails.
       host: nsmailpit
+
       # @param nsconsumer.email.port The port of the SMTP server to use for sending emails.
       port: 1025
+
       # @section nsconsumer.email.auth Configuration for SMTP authentication.
       auth:
         # @param nsconsumer.email.auth.existingSecret Secret holding SMTP credentials. This won't be
