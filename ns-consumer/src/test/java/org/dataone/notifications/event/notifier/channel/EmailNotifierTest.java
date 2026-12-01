@@ -103,6 +103,13 @@ class EmailNotifierTest {
                     + "with identifier: {subscribedPid}. A new version is available at: "
                     + "https://example.org/view/{newPid}");
         when(config.getString(
+            "ns.messaging.notifiers.email.templates.portalMetaChanges.subject")).thenReturn(SUBJECT);
+        when(config.getString(
+            "ns.messaging.notifiers.email.templates.portalMetaChanges.body")).thenReturn(
+                "You subscribed to notifications for action: {resourceType} on the resource "
+                    + "with identifier: {subscribedPid}. A new version is available at: "
+                    + "https://example.org/view/{newPid}");
+        when(config.getString(
             "ns.messaging.notifiers.email.templates.testNoType.subject")).thenReturn(SUBJECT);
         when(config.getString(
             "ns.messaging.notifiers.email.templates.testType.body")).thenReturn(

@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -98,7 +99,7 @@ class RabbitMqConsumerIT {
         String queue = "consumer-deferral-test";
         RabbitMqProperties props = new RabbitMqProperties(
             rabbit.getHost(), rabbit.getAmqpPort(), rabbit.getAdminUsername(),
-            rabbit.getAdminPassword(), "/", queue, 10);
+            rabbit.getAdminPassword(), "/", queue, 10, "", QUEUE_NAME);
         RabbitMqConnection connection = new RabbitMqConnection(props);
         NsEventProcessor processor = mock(NsEventProcessor.class);
         RabbitMqConsumer consumer = new RabbitMqConsumer(queue, processor, connection);
@@ -138,7 +139,7 @@ class RabbitMqConsumerIT {
             var received = new HashSet<String>();
             for (int i = 0; i < 5; i++) {
                 String body = processed.poll(10, TimeUnit.SECONDS);
-                assertTrue(body != null, "all prefetched messages should be redelivered");
+                assertNotNull(body, "all prefetched messages should be redelivered");
                 received.add(body);
             }
             assertEquals(5, received.size());

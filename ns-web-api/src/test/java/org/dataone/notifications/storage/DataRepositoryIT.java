@@ -171,7 +171,7 @@ class DataRepositoryIT {
         assertThrows(
             IllegalArgumentException.class,
             () -> dataRepo.setLastModificationTimes(
-                SubscriptionResourceType.portalMetaChanges,
+                SubscriptionResourceType.testType,
                 new LastModificationTimes(
                     List.of(new LastModificationTimes.Entry(null, "urn:node:NULL")))));
     }
