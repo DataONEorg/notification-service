@@ -32,9 +32,33 @@ image:
     tag: LOCAL
     pullPolicy: Never
 
-## Use 'pullPolicy: Never' to pull from locally-build images
-##
+tomcat:
+  remoteDebugEnabled: true
+  jmxEnabled: true
+
+nssource:
+  remoteDebugEnabled: true
+  schedule: "15 11 * * *"
+  eventSources:
+    dataset:
+      ## NOTE: Need to set up port forwarding before installing, so that solr is available on
+      ## localhost; e.g.:
+      ##   kubectl port-forward -n brooke svc/metacatbrooke-solr-1 8983:8983
+      ## Also note that the container equivalent of 'localhost' (i.e. on the host machine where
+      ## Rancher Desktop is running) is 'host.docker.internal'
+      ##
+      solrQueryUrl: "http://host.docker.internal:8983/solr/metacat-index/select-all"
+
+  ## Use 'pullPolicy: Never' to pull from locally-build images
+  ##
+  image:
+    tag: LOCAL
+    pullPolicy: Never
+
 nsconsumer:
+  remoteDebugEnabled: true
+  ## Use 'pullPolicy: Never' to pull from locally-build images
+  ##
   image:
     tag: LOCAL
     pullPolicy: Never
@@ -47,6 +71,7 @@ nsconsumer:
         existingSecret: "mailpit-auth"
       accountSvc:
         existingSecret: "ns-account-svc-token"
+
 rmq:
   rmqOperator:
     persistence:

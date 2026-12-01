@@ -18,7 +18,7 @@ ns:
   logLevel: debug
   auth:
     api:
-      baseUrl: https://cn-sandbox.test.dataone.org/cn/v2
+      baseUrl: https://cn-stage.test.dataone.org/cn/v2
       connectTimeoutMilliSec: 10000
       readTimeoutMilliSec: 20000
 
@@ -32,15 +32,8 @@ image:
   pullPolicy: Always
 
 tomcat:
-  jmxEnabled: true
   remoteDebugEnabled: true
-  remoteDebugPort: 5005
-
-  # TODO: REMOVE AFTER JAVA 25.0.5.1+ USED IN BASE IMAGE
-  extraCatalinaOpts:
-    - -XX:MaxRAMPercentage=75
-    - -XX:-UseBASE64Intrinsics
-  # END REMOVAL TODO
+  jmxEnabled: true
 
 ingress:
   annotations:
@@ -60,12 +53,18 @@ ingress:
         - *hostname
       secretName: ingress-tls-cert
 
-nsconsumer:
-  # TODO: REMOVE AFTER JAVA 25.0.5.1+ USED IN BASE IMAGE
-  extraEnvVars:
-    JAVA_TOOL_OPTIONS: "-XX:-UseBASE64Intrinsics"
-    # END REMOVAL TODO
+nssource:
+  remoteDebugEnabled: true
+  schedule: "15 11 * * *"
+  eventSources:
+    dataset:
+      solrQueryUrl: "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
+  image:
+    tag: develop
+    pullPolicy: Always
 
+nsconsumer:
+  remoteDebugEnabled: true
   image:
     tag: develop
     pullPolicy: Always
@@ -92,7 +91,8 @@ nsconsumer:
         existingSecret: "nsmailpit-auth"
 
       accountSvc:
-        existingSecret: "ns-account-svc-token"
+        existingSecret: "ns-cnstage-account-svc-token"
+        url: https://cn-stage.test.dataone.org/cn/v2/accounts
 
 rmq:
   rmqOperator:

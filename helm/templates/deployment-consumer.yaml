@@ -23,6 +23,17 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       serviceAccountName: {{ include "nsconsumer.serviceAccountName" . }}
+      initContainers:
+        - name: wait-for-rabbitmq
+          image: busybox:latest
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w2 "{{ .Values.rmq.rmqConnection.hostname }}" "{{ .Values.rmq.rmqConnection.port }}"; do
+                echo "waiting for rabbitmq..."
+                sleep 2
+              done
       containers:
         - name: nsconsumer
           image: "{{ .Values.nsconsumer.image.repository }}:{{ default .Chart.AppVersion .Values.nsconsumer.image.tag }}"
@@ -36,9 +47,9 @@ spec:
               value: >-
                 {{ join " " .Values.nsconsumer.extraJavaOpts }}
                 -Dlog4j2.configurationFile=/etc/dataone/notification-service/log4j2-k8s.xml
-                {{- if .Values.tomcat.remoteDebugEnabled }}
+                {{- if .Values.nsconsumer.remoteDebugEnabled }}
                 -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:
-                  {{- .Values.tomcat.remoteDebugPort }}
+                  {{- .Values.nsconsumer.remoteDebugPort }}
                 {{- end }}
             {{- $secretName := .Values.rmq.rmqConnection.existingSecret }}
             {{- if not $secretName }}
@@ -77,9 +88,9 @@ spec:
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
-          {{- if .Values.tomcat.remoteDebugEnabled }}
+          {{- if .Values.nsconsumer.remoteDebugEnabled }}
           ports:
-            - containerPort: {{ .Values.tomcat.remoteDebugPort }}
+            - containerPort: {{ .Values.nsconsumer.remoteDebugPort }}
               name: jdwp
           {{- end }}
           {{- if .Values.nsconsumer.readinessProbe.enabled }}

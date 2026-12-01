@@ -9,7 +9,7 @@ import java.util.stream.Collectors;
  * {@code http://<host-name>:<port>/<context-root>/<REST-uri>/<resource-name> }
  */
 public enum SubscriptionResourceType {
-    datasetChanges,         // portalMetaChanges, citations, ...add more resource names as needed
+    datasetChanges, portalMetaChanges,    // citations, ...add more resource names as needed
     testNoType, testType;   // testNoType, testType are for testing only, not for production
 
     private static final String ALLOWED_VALUES = Arrays.stream(SubscriptionResourceType.values())

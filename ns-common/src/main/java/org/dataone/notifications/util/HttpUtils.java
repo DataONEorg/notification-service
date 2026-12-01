@@ -2,14 +2,17 @@ package org.dataone.notifications.util;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
 import org.dataone.notifications.NsConfig;
 import org.dataone.notifications.event.LastModificationTimes;
+import org.dataone.notifications.resource.SubscriptionResourceType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
@@ -49,7 +52,7 @@ public class HttpUtils {
      /// ```java
      ///   LastModificationTimes result = HttpUtils.doGet(
      ///       "/lastModificationTime/datasetChanges", LastModificationTimes.class);
-     ///   for (LastModificationTimes.Entry e : result.runtimes()) {
+     ///   for (LastModificationTimes.Entry e : result.entries()) {
      ///       long epochMillis = e.timestamp();   // milliseconds since the epoch (UTC)
      ///       String nodeId = e.nodeId();
      ///       Instant lastRun = Instant.ofEpochMilli(epochMillis);  // if an Instant is needed
@@ -64,6 +67,10 @@ public class HttpUtils {
      ///
     public static <T> T doGet(String requestUri, Class<T> type) throws IOException {
         String body = doGet(requestUri);
+        if (body == null) {
+            log.debug("doGet({}) returned no records; returning null", requestUri);
+            return null;
+        }
         try {
             return MAPPER.readValue(body, type);
         } catch (JacksonException e) {
@@ -96,7 +103,10 @@ public class HttpUtils {
             HttpResponse<String> response =
                 CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
             int status = response.statusCode();
-            if (status < 200 || status >= 300) {
+            if (status == 404) {
+                log.debug("GET {} returned 404 Not Found", path);
+                return null;
+            } else if (status < 200 || status >= 300) {
                 throw new IOException(
                     "GET " + path + " failed with HTTP " + status + ": " + response.body());
             }
@@ -104,6 +114,68 @@ public class HttpUtils {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted during GET " + path, e);
+        }
+    }
+
+     /// Sends an HTTP GET to the internal api service to retrieve the list of subscriber subjects
+     /// (user ids) for the given pid and resource type (see
+     /// {@code PrivateResources.getSubscriptionSubjects}).
+     ///
+     /// Example:
+     ///
+     /// ```java
+     ///   List<String> subjects = HttpUtils.getSubscriptionSubjects(
+     ///       "urn:uuid:1234", SubscriptionResourceType.datasetChanges);
+     /// ```
+     ///
+     /// @param pid          the object id for which to retrieve subscriber subjects (will be
+     ///                     URL-encoded by this method)
+     /// @param resourceType the subscription resource type
+     /// @return a List of subject (user id) Strings; empty if no subscriptions exist
+     /// @throws IOException if the request fails or the response cannot be parsed
+     ///
+    public static List<String> getSubscriptionSubjects(
+        String pid, SubscriptionResourceType resourceType) throws IOException {
+        String encodedPid = URLEncoder.encode(pid, StandardCharsets.UTF_8);
+        String path = "/subscriptions/" + resourceType + "?pid=" + encodedPid;
+        String body = doGet(path);
+        try {
+            return MAPPER.readValue(
+                body, MAPPER.getTypeFactory().constructCollectionType(List.class, String.class));
+        } catch (JacksonException e) {
+            throw new IOException(
+                "Unable to parse response of GET " + path + " as List<String>", e);
+        }
+    }
+
+     /// Sends an HTTP PUT to the internal api service to update subscription pids. Calls the
+     /// private endpoint {@code PUT /private/subscriptions?oldPid=...&newPid=...&subject=...}.
+     ///
+     /// Example:
+     /// ```java
+     ///   int updated = HttpUtils.updateSubscriptionPid(
+     ///       "urn:uuid:old-pid", "urn:uuid:new-pid", "http://orcid.org/0000-0001-2345-6789");
+     /// ```
+     ///
+     /// @param oldPid  the current pid to be replaced (will be URL-encoded by this method)
+     /// @param newPid  the new pid to set (will be URL-encoded by this method)
+     /// @param subject the subject (user id) whose subscriptions should be updated (will be
+     ///                URL-encoded by this method)
+     /// @return the number of subscriptions that were updated
+     /// @throws IOException if the request fails or the response cannot be parsed
+     ///
+    public static int updateSubscriptionPid(String oldPid, String newPid, String subject)
+        throws IOException {
+        String encodedOldPid = URLEncoder.encode(oldPid, StandardCharsets.UTF_8);
+        String encodedNewPid = URLEncoder.encode(newPid, StandardCharsets.UTF_8);
+        String encodedSubject = URLEncoder.encode(subject, StandardCharsets.UTF_8);
+        String path = "/subscriptions?oldPid=" + encodedOldPid + "&newPid=" + encodedNewPid
+            + "&subject=" + encodedSubject;
+        String body = doPut(path, List.of());
+        try {
+            return MAPPER.readTree(body).get("updated").asInt();
+        } catch (JacksonException e) {
+            throw new IOException("Unable to parse response of PUT " + path, e);
         }
     }
 
@@ -137,6 +209,7 @@ public class HttpUtils {
         } catch (JacksonException e) {
             throw new IOException("Unable to serialize body of PUT " + path + " as JSON", e);
         }
+        log.debug("PUT {} with body: {}", path, json);
 
         HttpRequest request =
             HttpRequest.newBuilder(URI.create(BASE_URL + path)).timeout(TIMEOUT_SEC)

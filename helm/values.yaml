@@ -338,7 +338,8 @@ resources:
 
 ## @section Tomcat Configuration
 tomcat:
-  ## @param tomcat.extraCatalinaOpts Extra JVM options to pass to Tomcat. SEE IMPORTANT NOTES BELOW:
+  ## @param tomcat.extraCatalinaOpts [default: SEE VALUES.YAML] Extra JVM options for Tomcat
+  ## IMPORTANT NOTES:
   ## 1. Do not set JMX-related values here, without first checking they're not already defined in
   ##    tomcat.jmxCatalinaOpts (assuming tomcat.jmxEnabled is true)
   ## 2. You can also set -Xms and/or -Xmx here, but it is safer to set -XX:MaxRAMPercentage instead
@@ -410,12 +411,78 @@ tomcat:
   ##
   remoteDebugEnabled: false
 
-  ## @param tomcat.remoteDebugPort The port to use for remote debugging connections
+  ## @param tomcat.remoteDebugPort The port to use for remote debugging connections.
+  ## Ignored if remoteDebugEnabled is false.
   ##
   remoteDebugPort: 5005
 
+## @section nssource scheduled polling for changes
+nssource:
+  ## @param nssource.remoteDebugEnabled Enable remote debugging for nssource container JVM
+  ##
+  remoteDebugEnabled: false
+
+  ## @param nssource.remoteDebugPort The port to use for remote debugging connections.
+  ## Ignored if remoteDebugEnabled is false.
+  ##
+  remoteDebugPort: 5005
+
+  ## @param nssource.schedule Kubernetes CronJob schedule (UTC)
+  schedule: "15 11 * * *"
+
+  ## Each source requires a className and may provide its own settings.
+  eventSources:
+    dataset:
+      ## @param nssource.eventSources.dataset.className Dataset event source class
+      className: "org.dataone.notifications.eventsource.data.DataSet"
+      ## @param nssource.eventSources.dataset.solrQueryUrl (REQUIRED) Solr select-all endpoint
+      ## Example: "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
+      solrQueryUrl: ""
+
+  ## @param nssource.extraJavaOpts Additional Java options to pass to the JVM
+  ##
+  extraJavaOpts:
+    - -XX:MaxRAMPercentage=75
+
+  image:
+    ## @param nssource.image.repository Source image repository
+    ##
+    repository: ghcr.io/dataoneorg/notification-source
+    ## @param nssource.image.pullPolicy Source image pull policy
+    ##
+    pullPolicy: IfNotPresent
+    ## @param nssource.image.tag Overrides chart appVersion when nonempty
+    ##
+    tag: ""
+
+  ## Resource requests and limits for the notification source deployment
+  resources:
+    requests:
+      ## @param nssource.resources.requests.cpu CPU requested for the nssource container
+      ##
+      cpu: 100m
+      ## @param nssource.resources.requests.memory Memory requested for the nssource container
+      ##
+      memory: 128Mi
+    limits:
+      ## @param nssource.resources.limits.cpu Maximum CPU the nssource container may use
+      ##
+      cpu: 500m
+      ## @param nssource.resources.limits.memory Maximum memory the nssource container may use
+      ##
+      memory: 500Mi
+
+
 ## @Section Default values for nsconsumer subchart
 nsconsumer:
+  ## @param nsconsumer.remoteDebugEnabled Enable remote debugging for nsconsumer container JVM
+  ##
+  remoteDebugEnabled: false
+
+  ## @param nsconsumer.remoteDebugPort The port to use for remote debugging connections.
+  ## Ignored if remoteDebugEnabled is false.
+  ##
+  remoteDebugPort: 5005
 
   ## @param nsconsumer.replicaCount The number of replicas for the nsconsumer deployment
   ##
@@ -451,10 +518,10 @@ nsconsumer:
     limits:
       ## @param nsconsumer.resources.limits.cpu Maximum CPU the nsconsumer container may use
       ##
-      cpu: 200m
+      cpu: 500m
       ## @param nsconsumer.resources.limits.memory Maximum memory the nsconsumer container may use
       ##
-      memory: 256Mi
+      memory: 500Mi
 
   serviceAccount:
     ## @param nsconsumer.serviceAccount.create Should a service account be created for nsconsumer?
@@ -527,7 +594,7 @@ nsconsumer:
   ##    Note that -XX:MaxRAMPercentage will be ignored by the JVM if you also set a value for -Xmx
   ##    (i.e. -Xmx takes precedence over MaxRAMPercentage)
   ##
-  ## (extraCatalinaOpts is a YAML LIST, so each entry must be preceded by a DASH (-) and a space. It
+  ## (extraJavaOpts is a YAML LIST, so each entry must be preceded by a DASH (-) and a space. It
   ## looks strange when the options also contain dashes, but is correct YAML syntax.)
   ##
   extraJavaOpts:
@@ -541,7 +608,7 @@ nsconsumer:
   ## which configures the {@link org.dataone.notifications.event.notifier.channel.EmailNotifier}.
   ##
   ## IMPORTANT: Each listener must have at least a className defined, which is the fully qualified
-  ## class name of the NotificationListener implementation to use (see, for example,
+  ## class name of the NotificationListener implementation to use. For example, see:
   ##   nsconsumer.notifiers.email.className
   ## which is set to:
   ##   "org.dataone.notifications.event.notifier.channel.EmailNotifier"
@@ -606,6 +673,16 @@ nsconsumer:
 
             A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
 
+        ## NOTE: portalMetaChanges is not yet enabled for subscriptions, and will require testing
+        ## and validation before it can be used in production. The template below is provided for
+        ## completeness only, so we can recognize portalMetaChanges in the ns-source method
+        ## org.dataone.notifications.eventsource.data.DataSet::getResourceType
+        ##
+        portalMetaChanges:
+          subject: "DataONE Portal Metadata Change Notification"
+          body: |-
+            PLACEHOLDER - TO BE EDITED AND TESTED BEFORE USE IN PRODUCTION
+
       auth:
         ## @param nsconsumer.notifiers.email.auth.existingSecret Secret holding SMTP credentials.
         ##
@@ -640,9 +717,14 @@ nsconsumer:
         ## @param nsconsumer.notifiers.email.accountSvc.existingSecret name of Secret for API token
         ## This secret must have been created manually before initial deployment, and must use
         ## 'token' (without quotes) as the exact key name, e.g.:
-        ##   $ kubectl create secret generic <release-name>-account-svc-token \
+        ##   $ kubectl create secret generic <release-name>-<cn-name>-account-svc-token \
         ##     --from-literal=token=<your-token-string>
-        ## The value of existingSecret would be "<release-name>-account-svc-token" in this example.
+        ##
+        ## The value of existingSecret would then be "<release-name>-<cn-name>-account-svc-token",
+        ## for example:
+        ##    existingSecret: ns-cnsandbox-account-svc-token
+        ##    existingSecret: ns-cnstage-account-svc-token
+        ##    existingSecret: ns-cnprod-account-svc-token
         ##
         existingSecret: ""
 

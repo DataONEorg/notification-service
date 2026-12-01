@@ -6,6 +6,11 @@
 ns:
   api:
     privateBaseUrl: http://localhost:8080/notifications/v1/private
+  source:
+    eventSources:
+      dataset:
+        className: org.dataone.notifications.eventsource.data.DataSet
+        solrQueryUrl: http://localhost:8983/:solr/metacat-index/select-all
   auth:
     api:
       baseUrl: https://cn-sandbox.test.dataone.org/cn/v2
@@ -43,19 +48,16 @@ ns:
         fromAddress: "do-not-reply@dataone.org"
         templates:
           datasetChanges:
-            subject: "DataONE Test datasetChanges Notification"
+            subject: "DataONE Dataset Change Notification"
             body: |-
-              You subscribed to notifications for datasetChanges action: {resourceType} on the resource with identifier: {subscribedPid}.
+              You are currently watching for updates to the dataset with identifier: {subscribedPid}.
+
               A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
-          testType:
-            subject: "DataONE Test Notification for testType"
+          portalMetaChanges:
+            subject: "DataONE Portal Metadata Change Notification"
             body: |-
-              You subscribed to notifications for testType action: {resourceType} on the resource with identifier: {subscribedPid}.
-              A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
-          testNoType:
-            subject: "DataONE Test Notification for testNoType"
-            body: |-
-              You subscribed to notifications for testNoType action: {resourceType} on the resource with identifier: {subscribedPid}.
+              You are currently watching for updates to the portal metadata with identifier: {subscribedPid}.
+
               A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
         accountSvc:
           url: "https://cn-sandbox.test.dataone.org/cn/v2/accounts"

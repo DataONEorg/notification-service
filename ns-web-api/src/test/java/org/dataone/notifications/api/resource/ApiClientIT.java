@@ -211,8 +211,7 @@ class ApiClientIT extends JerseyTest {
         String body =
             getBody(doGet(VALID_AUTH_HEADER_3, URI_PREFIX + resourceType, Response.Status.OK));
         int startingPids = getPids(body).size();
-        System.out.println("Starting pids: " + startingPids + "; body: " + body);
-
+        log.debug("Starting pids: {}; body: {}", startingPids, body);
         // Add a subscription
         Response response = doPost(
             VALID_AUTH_HEADER_3, URI_PREFIX + resourceType + "/" + testPid1,

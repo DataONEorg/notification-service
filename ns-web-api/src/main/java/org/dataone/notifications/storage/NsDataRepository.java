@@ -19,7 +19,6 @@ import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -201,6 +200,42 @@ public class NsDataRepository implements DataRepository {
     }
 
     @Override
+    public int updateSubscriptionPid(String oldPid, String newPid, String subject)
+        throws NotAuthorizedException, NotFoundException, PersistenceException {
+
+        log.debug("Update subscription pid from {} to {} for subject {}", oldPid, newPid, subject);
+        validateInput(subject, SubscriptionResourceType.datasetChanges);
+        if (StringUtils.isBlank(oldPid)) {
+            log.error("Old PID is null or empty");
+            throw new NotFoundException("Old PID is null or empty");
+        }
+        if (StringUtils.isBlank(newPid)) {
+            log.error("New PID is null or empty");
+            throw new NotFoundException("New PID is null or empty");
+        }
+
+        String sql = "UPDATE subscriptions SET pid=? WHERE pid=? AND subject=?";
+
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, newPid);
+            statement.setString(2, oldPid);
+            statement.setString(3, subject);
+            int updated = statement.executeUpdate();
+            if (updated == 0) {
+                throw new NotFoundException(
+                    "No subscriptions found for pid " + oldPid + " and subject " + subject);
+            }
+            log.debug("Updated {} subscription(s) from pid {} to {} for subject {}",
+                      updated, oldPid, newPid, subject);
+            return updated;
+        } catch (SQLException e) {
+            log.error("Database error: {} updating subscription pid", e.getMessage());
+            throw new PersistenceException("Database error updating subscription pid", e);
+        }
+    }
+
+    @Override
     public LastModificationTimes getLastModificationTimes(SubscriptionResourceType resourceType)
         throws PersistenceException {
 
@@ -214,7 +249,7 @@ public class NsDataRepository implements DataRepository {
             statement.setString(1, resourceType.toString());
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
-                    long ts = resultSet.getTimestamp("timestamp").getTime();
+                    long ts = resultSet.getLong("timestamp");
                     String nodeId = resultSet.getString("node_id");
                     log.debug(
                         "ResourceType {}: lastModificationTime was {} for nodeId={}",
@@ -248,14 +283,18 @@ public class NsDataRepository implements DataRepository {
             log.error("LastModificationTimes is null");
             throw new IllegalArgumentException("LastModificationTimes is null");
         }
-        List<LastModificationTimes.Entry> entries = runtimes.runtimes();
+        List<LastModificationTimes.Entry> entries = runtimes.entries();
         if (entries.isEmpty()) {
             return;
         }
+        if (entries.stream().anyMatch(e -> e.timestamp() == null)) {
+            log.error("timestamp must not be null");
+            throw new IllegalArgumentException("timestamp must not be null");
+        }
         String[] nodeIds =
             entries.stream().map(LastModificationTimes.Entry::nodeId).toArray(String[]::new);
-        Timestamp[] timestamps =
-            entries.stream().map(e -> new Timestamp(e.timestamp())).toArray(Timestamp[]::new);
+        Long[] timestamps =
+            entries.stream().map(LastModificationTimes.Entry::timestamp).toArray(Long[]::new);
 
         // Single round trip for all rows. GROUP BY keeps the latest timestamp per node, since one
         // upsert can't touch the same row twice
@@ -267,7 +306,7 @@ public class NsDataRepository implements DataRepository {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             Array nodeIdArray = connection.createArrayOf("varchar", nodeIds);
-            Array timestampArray = connection.createArrayOf("timestamptz", timestamps);
+            Array timestampArray = connection.createArrayOf("bigint", timestamps);
             try {
                 statement.setString(1, resourceType.toString());
                 statement.setArray(2, nodeIdArray);
