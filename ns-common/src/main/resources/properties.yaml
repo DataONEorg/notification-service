@@ -36,6 +36,7 @@ ns:
     notifiers:
       email:
         className: "org.dataone.notifications.event.notifier.channel.EmailNotifier"
+        dailyLimit: "1000"
         host: nsmailpit
         port: 1025
         fromName: "DataONE Notifications"

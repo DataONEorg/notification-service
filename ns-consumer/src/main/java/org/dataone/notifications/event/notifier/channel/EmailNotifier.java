@@ -17,7 +17,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Properties;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
@@ -26,6 +29,7 @@ import javax.xml.parsers.ParserConfigurationException;
 
 import org.dataone.notifications.NsConfig;
 import org.dataone.notifications.event.NsEventMessage;
+import org.dataone.notifications.event.notifier.NotificationDeferredException;
 import org.dataone.notifications.event.notifier.NotificationListener;
 import org.dataone.notifications.exception.NotificationDeliveryException;
 import org.dataone.notifications.exception.UnsupportedResourceTypeException;
@@ -62,6 +66,7 @@ public class EmailNotifier implements NotificationListener {
     private final String BEARER_TOKEN;
     private final InternetAddress FROM_ADDRESS;
     private final HttpClient accountServiceClient;
+    private final DailyEmailQuota dailyQuota;
     Session session;
 
     /**
@@ -83,6 +88,9 @@ public class EmailNotifier implements NotificationListener {
      */
     EmailNotifier(HttpClient accountServiceClient) throws UnsupportedEncodingException {
         this.accountServiceClient = accountServiceClient;
+        dailyQuota = new DailyEmailQuota(
+            NsConfig.getConfig().getString("ns.messaging.notifiers.email.dailyLimit", ""),
+            Clock.systemUTC());
         String emailHost = NsConfig.getConfig().getString("ns.messaging.notifiers.email.host");
         String emailPort =
             NsConfig.getConfig().getString("ns.messaging.notifiers.email.port", "1025");
@@ -197,8 +205,10 @@ public class EmailNotifier implements NotificationListener {
 
     @Override
     public String handleNotification(NsEventMessage.NsEvent event)
-        throws UnsupportedResourceTypeException, NotificationDeliveryException {
+        throws UnsupportedResourceTypeException, NotificationDeliveryException,
+        NotificationDeferredException {
 
+        dailyQuota.reserve();
         InternetAddress recipientEmail = null;
         try {
             MimeMessage message = new MimeMessage(session);
@@ -230,6 +240,46 @@ public class EmailNotifier implements NotificationListener {
             throw new NotificationDeliveryException(errMsg, e);
         }
         return recipientEmail.getAddress();
+    }
+
+    static final class DailyEmailQuota {
+        private final int limit;
+        private final Clock clock;
+        private LocalDate date;
+        private int reserved;
+
+        DailyEmailQuota(String limit, Clock clock) {
+            this.clock = clock;
+            if (limit == null || limit.isEmpty()) {
+                this.limit = 0;
+            } else {
+                try {
+                    this.limit = Integer.parseInt(limit);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Email daily limit must be a positive integer", e);
+                }
+                if (this.limit <= 0) {
+                    throw new IllegalArgumentException("Email daily limit must be a positive integer");
+                }
+            }
+        }
+
+        synchronized void reserve() throws NotificationDeferredException {
+            if (limit == 0) {
+                return;
+            }
+            LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+            if (!today.equals(date)) {
+                date = today;
+                reserved = 0;
+            }
+            if (reserved >= limit) {
+                throw new NotificationDeferredException(
+                    "Email daily limit (" + limit + ") reached; pausing until tomorrow",
+                    today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
+            }
+            reserved++;
+        }
     }
 
     InternetAddress getEmailForOrcid(String subscriber) throws AddressException, IOException {

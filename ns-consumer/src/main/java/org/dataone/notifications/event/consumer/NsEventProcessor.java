@@ -2,6 +2,7 @@ package org.dataone.notifications.event.consumer;
 
 import org.dataone.notifications.event.NsEventMessage;
 import org.dataone.notifications.event.NsEventMessage.NsEvent;
+import org.dataone.notifications.event.notifier.NotificationDeferredException;
 import org.dataone.notifications.event.notifier.NotificationListener;
 import org.dataone.notifications.exception.NotificationDeliveryException;
 import org.dataone.notifications.exception.UnsupportedResourceTypeException;
@@ -10,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.ObjectMapper;
 import org.apache.commons.configuration2.Configuration;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -79,13 +81,19 @@ public class NsEventProcessor {
                     log.error(
                         "Class {} does not implement NotificationListener interface", className);
                 }
+            } catch (InvocationTargetException e) {
+                if (e.getCause() instanceof IllegalArgumentException) {
+                    throw new IllegalStateException(
+                        "Invalid configuration for listener " + className, e.getCause());
+                }
+                log.error("Failed to instantiate listener class: {}", className, e);
             } catch (Exception e) {
                 log.error("Failed to instantiate listener class: {}", className, e);
             }
         }
     }
 
-    public void process(String body) {
+    public void process(String body) throws NotificationDeferredException {
 
         NsEvent event = mapper.readValue(body, NsEventMessage.class).nsEvent();
         Map<String, String> responses = new HashMap<>();
