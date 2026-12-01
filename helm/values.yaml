@@ -673,6 +673,16 @@ nsconsumer:
 
             A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
 
+        ## NOTE: portalMetaChanges is not yet enabled for subscriptions, and will require testing
+        ## and validation before it can be used in production. The template below is provided for
+        ## completeness only, so we can recognize portalMetaChanges in the ns-source method
+        ## org.dataone.notifications.eventsource.data.DataSet::getResourceType
+        ##
+        portalMetaChanges:
+          subject: "DataONE Portal Metadata Change Notification"
+          body: |-
+            PLACEHOLDER - TO BE EDITED AND TESTED BEFORE USE IN PRODUCTION
+
       auth:
         ## @param nsconsumer.notifiers.email.auth.existingSecret Secret holding SMTP credentials.
         ##

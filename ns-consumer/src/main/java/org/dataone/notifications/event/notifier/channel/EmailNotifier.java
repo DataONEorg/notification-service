@@ -51,7 +51,9 @@ import org.xml.sax.SAXException;
 public class EmailNotifier implements NotificationListener {
     private static final Logger log = LoggerFactory.getLogger(EmailNotifier.class);
     private static final List<SubscriptionResourceType> TEMPLATE_RESOURCE_TYPES =
-        Arrays.stream(SubscriptionResourceType.values()).toList();
+        Arrays.stream(SubscriptionResourceType.values()).filter(
+            resourceType -> resourceType != SubscriptionResourceType.testNoType
+                && resourceType != SubscriptionResourceType.testType).toList();
     private static final Duration A_S_HTTP_TIMEOUT_SEC = Duration.ofSeconds(NsConfig.getConfig()
         .getInt("ns.messaging.notifiers.email.accountSvc.connectTimeoutSec", 10));
     private static final HttpClient A_S_HTTP_CLIENT =

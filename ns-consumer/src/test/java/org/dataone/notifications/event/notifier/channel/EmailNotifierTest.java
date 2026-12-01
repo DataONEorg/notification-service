@@ -109,20 +109,6 @@ class EmailNotifierTest {
                 "You subscribed to notifications for action: {resourceType} on the resource "
                     + "with identifier: {subscribedPid}. A new version is available at: "
                     + "https://example.org/view/{newPid}");
-        when(config.getString(
-            "ns.messaging.notifiers.email.templates.testNoType.subject")).thenReturn(SUBJECT);
-        when(config.getString(
-            "ns.messaging.notifiers.email.templates.testType.body")).thenReturn(
-                "You subscribed to notifications for action: {resourceType} on the resource "
-                    + "with identifier: {subscribedPid}. A new version is available at: "
-                    + "https://example.org/view/{newPid}");
-        when(config.getString(
-            "ns.messaging.notifiers.email.templates.testType.subject")).thenReturn(SUBJECT);
-        when(config.getString(
-            "ns.messaging.notifiers.email.templates.testNoType.body")).thenReturn(
-                "You subscribed to notifications for action: {resourceType} on the resource "
-                    + "with identifier: {subscribedPid}. A new version is available at: "
-                    + "https://example.org/view/{newPid}");
         EnvironmentVariables env = new EnvironmentVariables(
             "ACCOUNT_SERVICE_BEARER_TOKEN", "myJwtToken", "EMAIL_USERNAME", "testUser",
             "EMAIL_PASSWORD", "testPassword");
@@ -234,11 +220,10 @@ class EmailNotifierTest {
     }
 
     @ParameterizedTest
-    @CsvSource({
-        "datasetChanges, 'DataONE Test Notification for datasetChanges', 'action: datasetChanges'",
-        "testType, 'DataONE Test Notification for testType', 'action: testType'",
-        "testNoType, 'DataONE Test Notification for testNoType', 'action: testNoType'"
-    })
+    @CsvSource(
+        {"datasetChanges, 'DataONE Test Notification for datasetChanges', 'action: datasetChanges'",
+            "portalMetaChanges, 'DataONE Test Notification for portalMetaChanges', 'action: "
+                + "portalMetaChanges'"})
     void handleNotificationSelectsAndRendersTemplate(
         SubscriptionResourceType resourceType,
         String expectedSubject,
