@@ -101,6 +101,10 @@ nsconsumer:
         ## leave blank - Gmail SMTP relay does not require a login for internal senders
         existingSecret: ""
 
+        ## @param nsconsumer.notifiers.email.accountSvc.connectTimeoutSec API connect timeout
+        ##
+        connectTimeoutSec: 30
+
       accountSvc:
         existingSecret: "ns-cnstage-account-svc-token"
         url: https://cn-stage.test.dataone.org/cn/v2/accounts
