@@ -39,6 +39,7 @@ import org.dataone.notifications.event.notifier.NotificationListener;
 import org.dataone.notifications.exception.NotificationDeliveryException;
 import org.dataone.notifications.exception.UnsupportedResourceTypeException;
 import org.dataone.notifications.resource.SubscriptionResourceType;
+import org.dataone.notifications.util.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
@@ -100,27 +101,36 @@ public class EmailNotifier implements NotificationListener {
         String emailHost = NsConfig.getConfig().getString("ns.messaging.notifiers.email.host");
         String emailPort =
             NsConfig.getConfig().getString("ns.messaging.notifiers.email.port", "1025");
-        String emailUsername = System.getenv("EMAIL_USERNAME");
-        String emailPassword = System.getenv("EMAIL_PASSWORD");
 
         Properties sessionProps = new Properties();
         sessionProps.put("mail.smtp.host", emailHost);
         sessionProps.put("mail.smtp.port", emailPort);
-        sessionProps.put("mail.smtp.auth", "true");
-        sessionProps.put("mail.smtp.starttls.enable", "true");
-        String displayPasswd =
-            emailPassword != null && !emailPassword.isBlank() ? "********" : "NOT SET!";
-        log.debug(
-            "Initializing EmailNotifier with SMTP host: {}, port: {}, "
-                + "username: {}, and password: {}", emailHost, emailPort, emailUsername,
-            displayPasswd);
 
-        session = Session.getInstance(
-            sessionProps, new jakarta.mail.Authenticator() {
+        String emailUsername = System.getenv("EMAIL_USERNAME");
+
+        if(StringUtils.isBlank(emailUsername)) {
+            log.debug(
+                "Initializing EmailNotifier with SMTP host: {}, port: {}. Authentication is "
+                    + "disabled. No credentials will be used.", emailHost, emailPort);
+            sessionProps.put("mail.smtp.auth", "false");
+            sessionProps.put("mail.smtp.starttls.enable", "false");
+            session = Session.getInstance(sessionProps);
+        } else{
+            String emailPassword = System.getenv("EMAIL_PASSWORD");
+            String displayPasswd =
+                emailPassword != null && !emailPassword.isBlank() ? "********" : "NOT SET!";
+            log.debug(
+                "Initializing EmailNotifier with SMTP host: {}, port: {}, "
+                    + "username: {}, and password: {}", emailHost, emailPort, emailUsername,
+                displayPasswd);
+            sessionProps.put("mail.smtp.auth", "true");
+            sessionProps.put("mail.smtp.starttls.enable", "true");
+            session = Session.getInstance(sessionProps, new jakarta.mail.Authenticator() {
                 protected jakarta.mail.PasswordAuthentication getPasswordAuthentication() {
                     return new jakarta.mail.PasswordAuthentication(emailUsername, emailPassword);
                 }
             });
+        }
 
         A_S_URL = NsConfig.getConfig().getString("ns.messaging.notifiers.email.accountSvc.url");
         final String tokenRaw = System.getenv("ACCOUNT_SERVICE_BEARER_TOKEN");

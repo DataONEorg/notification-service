@@ -65,8 +65,8 @@ spec:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key:  {{ .Values.rmq.rmqConnection.rmqPasswordKey }}
-          {{- $emailAuthSecret :=  required "nsconsumer.email.auth.existingSecret IS REQUIRED"
-          .Values.nsconsumer.notifiers.email.auth.existingSecret }}
+          {{- $emailAuthSecret := .Values.nsconsumer.notifiers.email.auth.existingSecret }}
+          {{- if $emailAuthSecret }}
             - name: EMAIL_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -77,6 +77,7 @@ spec:
                 secretKeyRef:
                   name: {{ $emailAuthSecret }}
                   key: {{ .Values.nsconsumer.notifiers.email.auth.passwordKey | default "password" }}
+          {{- end }}
           {{- $acctSvcTokenSecret :=  required "nsconsumer.notifiers.email.accountSvc.existingSecret IS REQUIRED"
           .Values.nsconsumer.notifiers.email.accountSvc.existingSecret }}
             - name: ACCOUNT_SERVICE_BEARER_TOKEN
