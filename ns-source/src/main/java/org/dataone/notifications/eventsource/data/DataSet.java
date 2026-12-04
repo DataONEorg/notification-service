@@ -196,7 +196,9 @@ public class DataSet implements EventSource, AutoCloseable {
                     log.warn("The guid can't be blank for processing. The record will be ignored.");
                     continue;
                 }
-                String newId = doc.path("obsoletedBy").asText(null);
+                String newOrginId = doc.path("obsoletedBy").asText(null);
+                // Get the latest version. If there is no newer version, the method returns itself.
+                String newId = getLatestVersion(newOrginId);
                 if (newId == null || newId.isBlank()) {
                     log.warn(
                         "The new guid can't be blank for processing. The record will be ignored.");
@@ -379,6 +381,52 @@ public class DataSet implements EventSource, AutoCloseable {
             "The distinct authoritative MNs and their earliest dateModified values are {}",
             result);
         return result;
+    }
+
+    /**
+     * Get the latest version for the given pid
+     * @param pid  the id which will be looked up
+     * @return the latest version in the chain; pid if the given pid is already the latest one;
+     * null if pid is null or blank.
+     */
+    protected String getLatestVersion(String pid) throws IOException, InterruptedException {
+        if (pid == null || pid.isBlank()) {
+            return null;
+        }
+        String current = pid;
+        while (true) {
+            String next = getObsoletedBy(current);
+            if (next == null || next.isBlank()) {
+                break; // current has no newer version
+            }
+            current = next;
+        }
+        return current;
+    }
+
+    /**
+     * Look up the obsoletedBy value of a single pid.
+     * @return the obsoletedBy id, or null if it is not set or the pid isn't found
+     */
+    private String getObsoletedBy(String pid) throws IOException, InterruptedException {
+        Map<String, String> params = new HashMap<>();
+        params.put("q", "id:" + escapeSolrValue(pid));
+        params.put("fl", "obsoletedBy");
+        params.put("wt", "json");
+        JsonNode response = solrQueryClient.query(params);
+        if (response == null) {
+            return null;
+        }
+        JsonNode docs = response.path("response").path("docs");
+        if (!docs.isArray() || docs.size() == 0) {
+            return null;
+        }
+        JsonNode obsoletedBy = docs.get(0).path("obsoletedBy");
+        if (obsoletedBy.isMissingNode() || obsoletedBy.isNull()) {
+            return null;
+        }
+        String value = obsoletedBy.asText();
+        return value.isBlank() ? null : value;
     }
 
 }
