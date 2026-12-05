@@ -36,8 +36,8 @@ public class DataSet implements EventSource, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(DataSet.class);
     private static final String LAST_MODIFICATION_URL = "/lastModificationTime/datasetChanges";
     private static final String NULL_SUBSCRIBER_ID = null;
-    private final String solrQueryUrl;
-    private final SolrQueryClient solrQueryClient;
+    private String solrQueryUrl = null;
+    private SolrQueryClient solrQueryClient;
     private final SubscriptionProcessor subscriptionProcessor;
 
     /**
@@ -51,6 +51,15 @@ public class DataSet implements EventSource, AutoCloseable {
                 "ns.source.eventSources.dataset.solrQueryUrl is required");
         }
         solrQueryClient = new SolrQueryClient(solrQueryUrl);
+        subscriptionProcessor = SubscriptionProcessor.getInstance();
+    }
+
+    /**
+     * Constructor for test only
+     * @param solrQueryClient  the solrQueryClient will be used
+     */
+    protected DataSet(SolrQueryClient solrQueryClient) throws IOException, TimeoutException {
+        this.solrQueryClient = solrQueryClient;
         subscriptionProcessor = SubscriptionProcessor.getInstance();
     }
 
