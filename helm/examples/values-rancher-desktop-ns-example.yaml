@@ -65,12 +65,13 @@ nsconsumer:
 
   notifiers:
     email:
+      accountSvc:
+        existingSecret: "ns-account-svc-token"
+        connectTimeoutSec: 30
       host: mailpit
       port: 1025
       auth:
         existingSecret: "mailpit-auth"
-      accountSvc:
-        existingSecret: "ns-account-svc-token"
 
 rmq:
   rmqOperator:
