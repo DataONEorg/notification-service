@@ -151,8 +151,8 @@ public class DataSet implements EventSource, AutoCloseable {
     public void poll() throws IOException, InterruptedException {
 
         // Ask Solr which node IDs exist, and their earliest ever modification dates
-        Map<String, String> earliestSolrModTimes = getEarliestSolrMnModTimes();
-        if (earliestSolrModTimes.isEmpty()) {
+        List<String> solrNodeIds = getSolrNodeIds();
+        if (solrNodeIds.isEmpty()) {
             log.warn(
                 "The DataSet event source can't find any nodeIds in Solr ({}), so it will exit",
                 solrQueryUrl);
@@ -160,8 +160,8 @@ public class DataSet implements EventSource, AutoCloseable {
         }
 
         // Read saved per-node last mod times from the internal API. Add any nodes that are found in
-        // earliestSolrModTimes, but which do not yet exist in the NS API DB
-        LastModificationTimes lastModTimesForQuery = getLastModTimesForQuery(earliestSolrModTimes);
+        // solrNodeIds, but which do not yet exist in the NS API DB
+        LastModificationTimes lastModTimesForQuery = getLastModTimesForQuery(solrNodeIds);
         if (lastModTimesForQuery == null || lastModTimesForQuery.entries() == null
             || lastModTimesForQuery.entries().isEmpty()) {
             return;
@@ -185,7 +185,7 @@ public class DataSet implements EventSource, AutoCloseable {
         log.debug("The query is {}", q);
         String cursorMark = "*";
         // A new list of the latest modification dates for this poll
-        List<LastModificationTimes.Entry> lastModTimeUpdates = new ArrayList<>();
+        Map<String, LastModificationTimes.Entry> lastModTimeUpdates = new HashMap<>();
         while (true) {
             Map<String, String> params = new HashMap<>();
             params.put("q", q);
@@ -258,13 +258,17 @@ public class DataSet implements EventSource, AutoCloseable {
                         continue;
                     }
                 }
-                // Since the modificationDate is desc, the first record has the newest value
+
                 if (nodeId != null && modifiedDate != null) {
                     long epochMillis = Instant.parse(modifiedDate).toEpochMilli();
-                    lastModTimeUpdates.add(new LastModificationTimes.Entry(epochMillis, nodeId));
-                    log.debug(
-                        "New modification date {} for node id {} added to lastModTimeUpdates",
-                        modifiedDate, nodeId);
+                    // Since the modificationDate is desc, insert only the first record, since it
+                    // has the newest value
+                    if (lastModTimeUpdates.putIfAbsent(
+                        nodeId, new LastModificationTimes.Entry(epochMillis, nodeId)) == null) {
+                        log.debug(
+                            "New modification date {} for node id {} added to lastModTimeUpdates",
+                            modifiedDate, nodeId);
+                    }
                 }
             }
             // Solr returns the cursor to use for the next request.
@@ -281,7 +285,7 @@ public class DataSet implements EventSource, AutoCloseable {
             log.debug(
                 "Saving {} new LastModificationTimes entries (from Solr) via NS API: {}",
                 lastModTimeUpdates.size(), lastModTimeUpdates);
-            saveLastModificationEntries(lastModTimeUpdates);
+            saveLastModificationEntries(new ArrayList<>(lastModTimeUpdates.values()));
         }
     }
 
@@ -297,33 +301,31 @@ public class DataSet implements EventSource, AutoCloseable {
      * node ids were added. If a new one is found, a node id and the current time as the last
      * modification date will be added.
      *
-     * @param earliestSolrModTimes solr results map which may contain new nodeIds
+     * @param solrNodeIds solr results list which may contain new nodeIds not in the NS API database
      * @return the LastModificationTimes combined the remote records and new added nodeIds
      * @throws IOException if it can't read the LastModificationTimes from the NS API server
      */
     private LastModificationTimes getLastModTimesForQuery(
-        Map<String, String> earliestSolrModTimes) throws IOException {
+        List<String> solrNodeIds) throws IOException {
 
         LastModificationTimes lastModTimesFromDb =
             HttpUtils.doGet("/lastModificationTime/datasetChanges", LastModificationTimes.class);
         long currentTime = System.currentTimeMillis();
-        if (lastModTimesFromDb == null || lastModTimesFromDb.entries() == null || lastModTimesFromDb
-            .entries().isEmpty()) {
+        if (lastModTimesFromDb == null || lastModTimesFromDb.entries() == null
+                || lastModTimesFromDb.entries().isEmpty()) {
             log.debug(
                 "The list of Last Modification Times from the NS API DB is empty. Adding entries "
                     + "from Solr.");
             List<LastModificationTimes.Entry> entries = new ArrayList<>();
-            if (earliestSolrModTimes.isEmpty()) {
+            if (solrNodeIds.isEmpty()) {
                 log.warn(
                     "The list of earliest modification times from Solr is empty. Returning empty "
                         + "LastModificationTimes record");
                 return new LastModificationTimes(entries);
             }
-            for (String nodeId : earliestSolrModTimes.keySet()) {
+            for (String nodeId : solrNodeIds) {
                 if (nodeId != null && !nodeId.isBlank()) {
-                    log.debug(
-                        "Adding entry from Solr for nodeId: {}; time: {}", nodeId,
-                        currentTime);
+                    log.debug("Adding entry for Solr nodeId: {}; time: {}", nodeId, currentTime);
                     entries.add(new LastModificationTimes.Entry(currentTime, nodeId));
                 }
             }
@@ -340,7 +342,7 @@ public class DataSet implements EventSource, AutoCloseable {
                 recordedNodeIds.add(entry.nodeId());
             }
         }
-        for (String nodeId : earliestSolrModTimes.keySet()) {
+        for (String nodeId : solrNodeIds) {
             if (nodeId != null && !nodeId.isBlank() && recordedNodeIds.add(nodeId)) {
                 log.debug(
                     "Adding new node id {} that was in Solr, but not in the NS API DB. Mod time is "
@@ -361,14 +363,13 @@ public class DataSet implements EventSource, AutoCloseable {
     }
 
     /**
-     * Get a map, whose key is a distinct mn id and the value is the earliest modification date,
-     * from solr
+     * Get a list of distinct mn ids from solr
      *
-     * @return an empty map if it finds nothing
+     * @return an empty List if it finds nothing
      * @throws IOException
      * @throws InterruptedException
      */
-    protected Map<String, String> getEarliestSolrMnModTimes()
+    protected List<String> getSolrNodeIds()
         throws IOException, InterruptedException {
         Map<String, String> params = new HashMap<>();
         params.put("q", "*:*");
@@ -378,18 +379,15 @@ public class DataSet implements EventSource, AutoCloseable {
                 + "facet:{earliestDateModified:'min(dateModified)'}}}");
         params.put("wt", "json");
         JsonNode response = solrQueryClient.query(params);
-        Map<String, String> result = new HashMap<>();
+        List<String> result = new ArrayList<>();
         JsonNode buckets = response.path("facets").path("mns").path("buckets");
         if (buckets.isArray()) {
             for (JsonNode bucket : buckets) {
                 String mnId = bucket.path("val").asText();
-                String earliestDateModified = bucket.path("earliestDateModified").asText();
-                result.put(mnId, earliestDateModified);
+                result.add(mnId);
             }
         }
-        log.debug(
-            "The distinct authoritative MNs and their earliest dateModified values are {}",
-            result);
+        log.debug("The distinct authoritative MNs are {}", result);
         return result;
     }
 
