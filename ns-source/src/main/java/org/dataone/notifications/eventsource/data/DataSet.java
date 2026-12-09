@@ -185,7 +185,7 @@ public class DataSet implements EventSource, AutoCloseable {
         log.debug("The query is {}", q);
         String cursorMark = "*";
         // A new list of the latest modification dates for this poll
-        List<LastModificationTimes.Entry> lastModTimeUpdates = new ArrayList<>();
+        Map<String, LastModificationTimes.Entry> lastModTimeUpdates = new HashMap<>();
         while (true) {
             Map<String, String> params = new HashMap<>();
             params.put("q", q);
@@ -258,13 +258,17 @@ public class DataSet implements EventSource, AutoCloseable {
                         continue;
                     }
                 }
-                // Since the modificationDate is desc, the first record has the newest value
+
                 if (nodeId != null && modifiedDate != null) {
                     long epochMillis = Instant.parse(modifiedDate).toEpochMilli();
-                    lastModTimeUpdates.add(new LastModificationTimes.Entry(epochMillis, nodeId));
-                    log.debug(
-                        "New modification date {} for node id {} added to lastModTimeUpdates",
-                        modifiedDate, nodeId);
+                    // Since the modificationDate is desc, insert only the first record, since it
+                    // has the newest value
+                    if (lastModTimeUpdates.putIfAbsent(
+                        nodeId, new LastModificationTimes.Entry(epochMillis, nodeId)) == null) {
+                        log.debug(
+                            "New modification date {} for node id {} added to lastModTimeUpdates",
+                            modifiedDate, nodeId);
+                    }
                 }
             }
             // Solr returns the cursor to use for the next request.
@@ -281,7 +285,7 @@ public class DataSet implements EventSource, AutoCloseable {
             log.debug(
                 "Saving {} new LastModificationTimes entries (from Solr) via NS API: {}",
                 lastModTimeUpdates.size(), lastModTimeUpdates);
-            saveLastModificationEntries(lastModTimeUpdates);
+            saveLastModificationEntries(new ArrayList<>(lastModTimeUpdates.values()));
         }
     }
 
