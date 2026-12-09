@@ -8,11 +8,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.commons.configuration2.MapConfiguration;
 import org.apache.solr.client.solrj.util.ClientUtils;
 import org.dataone.notifications.NsConfig;
+import org.dataone.notifications.event.LastModificationTimes;
 import org.dataone.notifications.eventsource.SubscriptionProcessor;
 import org.dataone.notifications.eventsource.data.solr.SolrQueryClient;
 import org.dataone.notifications.exception.IgnoredResourceTypeException;
 import org.dataone.notifications.exception.UnsupportedResourceTypeException;
 import org.dataone.notifications.resource.SubscriptionResourceType;
+import org.dataone.notifications.util.HttpUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -21,6 +23,7 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -30,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -156,6 +160,81 @@ public class DataSetTest {
     void missingFormatId_isUnsupported() {
         assertThrows(IllegalArgumentException.class,
                      () -> DataSet.getResourceType("METADATA", null, null));
+    }
+
+    @Test
+    void poll_savesOnlyNewestModificationPerNode() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        String node1 = "urn:node:ONE";
+        String node2 = "urn:node:TWO";
+        Instant newestForNode1 = Instant.parse("2026-01-02T00:00:00Z");
+        Instant olderForNode1 = Instant.parse("2026-01-01T00:00:00Z");
+        Instant onlyForNode2 = Instant.parse("2026-01-03T00:00:00Z");
+
+        ObjectNode facets = mapper.createObjectNode();
+        ArrayNode buckets = facets.putObject("facets").putObject("mns").putArray("buckets");
+        buckets.addObject().put("val", node1);
+        buckets.addObject().put("val", node2);
+
+        ObjectNode pollResponse = mapper.createObjectNode();
+        ArrayNode docs = pollResponse.putObject("response").putArray("docs");
+        docs.add(datasetDoc(mapper, "pid-1", node1, newestForNode1));
+        docs.add(datasetDoc(mapper, "pid-2", node1, olderForNode1));
+        docs.add(datasetDoc(mapper, "pid-3", node2, onlyForNode2));
+        pollResponse.put("nextCursorMark", "*");
+
+        SolrQueryClient solrQueryClient = mock(SolrQueryClient.class);
+        when(solrQueryClient.query(argThat(params ->
+                                               params != null && "0".equals(params.get("rows")))))
+            .thenReturn(facets);
+        when(solrQueryClient.query(argThat(params ->
+                                               params != null
+                                                   && "obsoletedBy".equals(params.get("fl")))))
+            .thenReturn(responseWithDocs(mapper));
+        when(solrQueryClient.query(argThat(params ->
+                                               params != null && params.containsKey("cursorMark"))))
+            .thenReturn(pollResponse);
+
+        try (MockedStatic<SubscriptionProcessor> subscriptionProcessorStatic =
+                 mockStatic(SubscriptionProcessor.class);
+             MockedStatic<HttpUtils> httpUtilsStatic = mockStatic(HttpUtils.class)) {
+            subscriptionProcessorStatic.when(SubscriptionProcessor::getInstance)
+                .thenReturn(mock(SubscriptionProcessor.class));
+            httpUtilsStatic.when(() -> HttpUtils.doGet(
+                "/lastModificationTime/datasetChanges", LastModificationTimes.class))
+                .thenReturn(new LastModificationTimes(List.of(
+                    new LastModificationTimes.Entry(0L, node1),
+                    new LastModificationTimes.Entry(0L, node2))));
+            httpUtilsStatic.when(() -> HttpUtils.doPut(any(), any())).thenReturn("");
+
+            new DataSet(solrQueryClient).poll();
+
+            httpUtilsStatic.verify(() -> HttpUtils.doPut(
+                eq("/lastModificationTime/datasetChanges"),
+                argThat(entries -> entries.size() == 2
+                    && entries.contains(new LastModificationTimes.Entry(
+                        newestForNode1.toEpochMilli(), node1))
+                    && entries.contains(new LastModificationTimes.Entry(
+                        onlyForNode2.toEpochMilli(), node2)))));
+        }
+    }
+
+    private ObjectNode datasetDoc(
+        ObjectMapper mapper, String pid, String nodeId, Instant dateModified) {
+        ObjectNode doc = mapper.createObjectNode();
+        doc.put("id", "old-" + pid);
+        doc.put("obsoletedBy", pid);
+        doc.put("authoritativeMN", nodeId);
+        doc.put("dateModified", dateModified.toString());
+        doc.put("formatId", ORE);
+        doc.put("formatType", "RESOURCE");
+        return doc;
+    }
+
+    private JsonNode responseWithDocs(ObjectMapper mapper) {
+        ObjectNode response = mapper.createObjectNode();
+        response.putObject("response").putArray("docs").add(mapper.createObjectNode());
+        return response;
     }
 
     /**
