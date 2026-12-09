@@ -68,7 +68,7 @@ nssource:
   ##         │  │  │ │ │
   ##         15 11 * * *
   ##
-  schedule: "*/15 * * * *"
+  schedule: "0 9 * * *"    # 09:00 UTC (01:00 PST)
 
   eventSources:
     dataset:

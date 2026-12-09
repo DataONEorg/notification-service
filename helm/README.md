@@ -1,20 +1,29 @@
 # Notification Service Helm Chart README
 
-## Prerequisites for Running in a Kubernetes ("K8s") Cluster
+## Cluster-Level Prerequisites for Running in Kubernetes ("K8s")
 
-1. **PostgreSQL database:** We recommend using [CloudNative PG](https://cloudnative-pg.io/docs). Installing CNPG Operator is beyond the scope of this document, but the process is easy - see the [DataONE K8s Cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/operators/postgres/postgres.md#cloudnativepg-operator-installation). Once the operator is running, a Postgres cluster can be created using the [dataone-cnpg Helm chart](https://github.com/DataONEorg/dataone-cnpg/pkgs/container/charts%2Fcnpg). Both of these are one-time setup steps.
-2. **RabbitMQ:** We recommend having the RabbitMQ Cluster Operator pre-installed (see the [DataONE k8s-cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/operators/rabbitmq/rabbitmq-operator.md#rabbitmq-cluster-operator-installationupgrade)), which allows the helm chart to deploy and configure its own RabbitMQ instance. Alternatively, you may provide your own K8s RabbitMQ instance, which requires setting `rmq.rmqOperator.enabled: false` in helm/values.yaml, and configuring the `rmq.rmqConnection.*` connection parameters to point to your own instance.
+1. **PostgreSQL database:** We recommend using [CloudNative PG](https://cloudnative-pg.io/docs). Installing CNPG Operator is beyond the scope of this document, but the process is easy - see the [DataONE K8s Cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/operators/postgres/postgres.md#cloudnativepg-operator-installation). Once the operator is running, a Postgres cluster can be created for Notification Service (see next section). Alternatively, you may provide your own K8s PostgreSQL instance, and configure the connection parameters in values.yaml to point to your own instance.
+2. **RabbitMQ:** We recommend having the RabbitMQ Cluster Operator pre-installed (see the [DataONE k8s-cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/operators/rabbitmq/rabbitmq-operator.md#rabbitmq-cluster-operator-installationupgrade)), which allows the helm chart to deploy and configure its own RabbitMQ instance. Alternatively, you may provide your own K8s RabbitMQ instance, which requires setting `rmq.rmqOperator.enabled: false` in values.yaml, and configuring the `rmq.rmqConnection.*` connection parameters to point to your own instance.
 3. **Traefik Ingress Controller:** See the [Traefik documentation](https://doc.traefik.io/traefik/getting-started/kubernetes/) or the [DataONE k8s-cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/control-plane/control-plane.md#ingress-controller) for installation instructions.
-4. **An SMTP server** for sending email notifications. You may use a public SMTP server, or deploy your own in the cluster. The helm chart requires a secret containing the SMTP username and password, which is referenced in `nsconsumer.notifiers.email.auth.existingSecret` in helm/values.yaml.
-5. **A DataONE CN account service token** for the notification service to query the CN account service API. The helm chart requires a secret containing the token, which is referenced in `nsconsumer.notifiers.email.accountSvc.existingSecret` in helm/values.yaml
+4. **An SMTP server** for sending email notifications. You may use a public SMTP server outside the cluster, or deploy your own inside the cluster.
+
+## One-Time Setup Steps in the Notification Service Namespace/Context
+
+1. **PostgreSQL database:** Assuming you have the CNPG operator running, a Postgres cluster can be created using the [dataone-cnpg Helm chart](https://github.com/DataONEorg/dataone-cnpg/pkgs/container/charts%2Fcnpg) and the values overrides in [`helm/examples/values-cnpg-empty.yaml`](./helm/examples/values-cnpg-empty.yaml). Don't forget to override `.Values.ns.database.existingSecret:` to point at the CNPG credentials secret, e.g. (`ns.database.existingSecret: nsdb-cnpg-app`).
+2. **SMTP Parameters:**  Configure the connection parameters in values.yaml, under `nsconsumer.notifiers.email`. If your SMTP server requires a username and password, these should be stored in a secret, whose name is referenced in `nsconsumer.notifiers.email.auth.existingSecret`. To send emails without SMTP authentication, leave this secret name blank.
+3. **A DataONE CN account service token** for the notification service to use when querying the CN account service API. The helm chart requires a secret containing the token, which is referenced in `nsconsumer.notifiers.email.accountSvc.existingSecret` in values.yaml
 
 > [!TIP]
 > Create the secret to hold your CN access token as follows:
 > ```
 > $ kubectl create secret generic <release-name>-<cn-name>-account-svc-token \
 >   --from-literal=token=<your-token-string>
-> # must use 'token' (without quotes) as the exact key name
+>
+> # ...or --from-file=token=<your-token-file>
+> # Must use 'token' (without quotes) as the exact key name
 > ```
+
+4. New DNS entry for your proposed hostname (and overide the `ingress.hosts` section of values.yaml to include your new hostname). Note that you must also include the default `paths:`, copied from values.yaml, otherwise these will be overwritten (see for example [helm/examples/values-dev-cluster-ns-example.yaml](./helm/examples/values-dev-cluster-ns-example.yaml))
 
 ## Installing and Upgrading the Helm Chart
 
