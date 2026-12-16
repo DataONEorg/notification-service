@@ -107,6 +107,12 @@ This is a java application, built using the Maven build tool, and deployed eithe
 >
 > See [Appendix 1](#appendix-1-building-and-publishing-the-container-images) for instructions on how to build and publish the image manually, if you wish to do so.
 
+> [!WARNING]
+> On all branches except `main`, the GitHub Action build will fail unless the Helm Chart version (set in `helm/Chart.yaml`) either starts with `0.x.y` or includes a suffix (e.g. `1.2.3-develop`). This is to prevent official tagged versions being overwritten by development builds.
+>
+> Suggested approach: use `x.y.z-rc` (where `-rc` denotes "release candidate") on `develop`, then when the GH action build has passed, change it to `x.y.z`, merge to main, then tag it. Your official release version chart and images should then be created automatically). Finally, change `develop` to something like `x.y.n-snapshot`
+
+
 ### Local Environment
 
 **Prerequisites:**
