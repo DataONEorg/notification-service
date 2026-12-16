@@ -1,5 +1,11 @@
 # Notification Service Helm Chart README
 
+## Table of Contents
+1. [Cluster-Level Prerequisites for Running in Kubernetes ("K8s")](#cluster-level-prerequisites-for-running-in-kubernetes-k8s)
+2. [One-Time Setup Steps in the Notification Service Namespace/Context](#application-specific-properties-for-notification-service)
+3. [Application-Specific Properties for Notification Service](#application-specific-properties-for-notification-service)
+4. [## Creating and Publishing a New Helm Chart Version](#creating-and-publishing-a-new-helm-chart-version)
+
 ## Cluster-Level Prerequisites for Running in Kubernetes ("K8s")
 
 1. **PostgreSQL database:** We recommend using [CloudNative PG](https://cloudnative-pg.io/docs). Installing CNPG Operator is beyond the scope of this document, but the process is easy - see the [DataONE K8s Cluster documentation](https://github.com/DataONEorg/k8s-cluster/blob/main/operators/postgres/postgres.md#cloudnativepg-operator-installation). Once the operator is running, a Postgres cluster can be created for Notification Service (see next section). Alternatively, you may provide your own K8s PostgreSQL instance, and configure the connection parameters in values.yaml to point to your own instance.
@@ -23,7 +29,7 @@
 > # Must use 'token' (without quotes) as the exact key name
 > ```
 
-4. New DNS entry for your proposed hostname (and overide the `ingress.hosts` section of values.yaml to include your new hostname). Note that you must also include the default `paths:`, copied from values.yaml, otherwise these will be overwritten (see for example [helm/examples/values-dev-cluster-ns-example.yaml](./helm/examples/values-dev-cluster-ns-example.yaml))
+4. New DNS entry for your proposed hostname (and override the `ingress.hosts` section of values.yaml to include your new hostname). Note that you must also include the default `paths:`, copied from values.yaml, otherwise these will be overwritten (see for example [helm/examples/values-dev-cluster-ns-example.yaml](./helm/examples/values-dev-cluster-ns-example.yaml))
 
 ## Installing and Upgrading the Helm Chart
 
