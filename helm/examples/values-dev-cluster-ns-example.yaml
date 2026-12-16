@@ -78,7 +78,7 @@ nssource:
       ## https://search-stage.test.dataone.org) will work
       ##   "http://cnstage-solr-headless.cnstage.svc:8983/solr/dataone-index/select-all"
       ##
-      solrQueryUrl: "http://cnstage-solr-headless.cnstage.svc:8983/solr/dataone-index/select-all"
+      solrQueryUrl: "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
 
   image:
     tag: develop
@@ -130,7 +130,7 @@ nsconsumer:
           body: |-
             You are currently watching for updates to the dataset with identifier: {subscribedPid}.
 
-            A new version is available at: https://search-stage.test.dataone.org/view/{newPid}
+            A new version is available at: https://metacatui.test.dataone.org/view/{newPid}
 
 rmq:
   rmqOperator:
