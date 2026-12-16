@@ -17,6 +17,22 @@ ns:
   ## (trace, debug, info, warn, error, fatal)
   logLevel: warn
 
+  api:
+    ## @param ns.api.privateApiBaseUrl Override private API base URL. Leave unset for auto-complete.
+    ## Include protocol, hostname, port, and NO trailing slash. Example:
+    ## https://my-service:8080
+    ##
+    ## IMPORTANT: calls to this API are made without authentication, so it must never be exposed to
+    ## the public internet. It is intended for internal use only, by the notification service.
+    ##
+    privateApiBaseUrl: ""
+
+    ## @param ns.api.privateApiPath Path for private API endpoints (will be appended to hostname)
+    ## USE A LEADING SLASH, BUT NO TRAILING SLASH! Should include context and API version. Example:
+    ## privateApiPath: /notifications/v1/private
+    ##
+    privateApiPath: /notifications/v1/private
+
   ## @param ns.auth.api.baseUrl The base URL for the authentication API (typically the CN)
   ## @param ns.auth.api.authenticate The endpoint for authentication (CN uses '/diag/subject')
   ## @param ns.auth.api.userAgent The User-Agent string to use when making requests to the auth API
@@ -27,7 +43,7 @@ ns:
     api:
       baseUrl: https://cn.dataone.org/cn/v2
       authenticate: /diag/subject
-      userAgent: "DataONE notification-service/1.0"
+      userAgent: &userAgent "DataONE notification-service/1.0"
       connectTimeoutMilliSec: 5000
       readTimeoutMilliSec: 5000
 
@@ -36,11 +52,11 @@ ns:
     ##
     dbName: notifications
 
-    ## @param ns.database.existingSecret (REQUIRED) Basic Auth Secret name for DB username & password
+    ## @param ns.database.existingSecret (REQUIRED) Basic Auth Secret name for DB username & passwd
     ##
     existingSecret: "nsdb-cnpg-app"
 
-    ## @param ns.database.jdbcHost (REQUIRED) database connection hostname (postgresql k8s service)
+    ## @param ns.database.jdbcHost (REQUIRED) database connection hostname (PostgreSQL k8s service)
     ## Typically <cnpg-release-name>-cnpg-rw
     ##
     jdbcHost: "nsdb-cnpg-rw"
@@ -179,23 +195,12 @@ ingress:
 ## If the startupProbe fails more than 'failureThreshold' times, the container is restarted.
 ##
 ## @param startupProbe.enabled Enable readinessProbe for notifications container
-## @param startupProbe.enabled Enable startupProbe for the notifications container
-## @param startupProbe.httpGet.path The url path to probe during startup
-## @param startupProbe.httpGet.port The containerPort to probe
-## @param startupProbe.successThreshold Min consecutive successes for probe to be successful
-## @param startupProbe.failureThreshold No. of consecutive failures before the container restarted
-## @param startupProbe.periodSeconds Interval (in seconds) between startup checks
-## @param startupProbe.timeoutSeconds Timeout (in seconds) for each startup check
+##
+## Default is disabled, because Tomee doesn't respond to HTTP requests until ~60s after startup, so
+## pod appears stuck in "ContainerCreating" state
 ##
 startupProbe:
-  enabled: true
-  httpGet:
-    path: /
-    port: 8080
-  periodSeconds: 2
-  timeoutSeconds: 2
-  successThreshold: 1
-  failureThreshold: 75
+  enabled: false
 
 ## Liveness Probe
 ## Periodic probe of container service liveness. If the probe fails, container will be restarted
@@ -242,14 +247,36 @@ readinessProbe:
   failureThreshold: 50
   successThreshold: 1
 
+## Lifecycle hooks to configure on the web api container. Set to null to disable.
+##
+lifecycleHooks:
+  postStart:
+    exec:
+      ## @skip lifecycleHooks.postStart.exec.command initialize the service
+      ## App will not initialize until it receives a request. This means the first user request will
+      ## be slow, because it will include the time to initialize the service. To avoid this, we can
+      #3 use a postStart hook to make a request to the service. Calling /datasetChanges with no
+      ## token returns HTTP 401, but still initializes the service/loads the classes...
+      ##
+      command:
+        - /bin/sh
+        - -c
+        - |
+          echo "$(date '+%Y-%m-%d %H:%M:%S.%3N') - initializing app..." >> /tmp/postStart.log
+          until curl -s -o /dev/null http://localhost:8080/notifications/v1/datasetChanges; do
+            echo "$(date '+%Y-%m-%d %H:%M:%S.%3N') - waiting for app to initialize..." >> /tmp/postStart.log
+            sleep 1
+          done
+          echo "$(date '+%Y-%m-%d %H:%M:%S.%3N') - initialization done..." >> /tmp/postStart.log
+
 ## CURRENTLY IGNORED - NEEDS METRICS SERVICE ENABLED ON CLUSTER
 ## This section is for setting up autoscaling. More information can be found here:
 ## https://kubernetes.io/docs/concepts/workloads/autoscaling/
 ## @param autoscaling.enabled Enable or disable autoscaling for the notification service deployment
 ## @param autoscaling.minReplicas Minimum number of replicas for the notification service deployment
 ## @param autoscaling.maxReplicas Maximum number of replicas for the notification service deployment
-## @param autoscaling.targetCPUUtilizationPercentage Target CPU utilization percentage for the notification service deployment
-## @param autoscaling.targetMemoryUtilizationPercentage Target memory utilization percentage for the notification service deployment
+## @param autoscaling.targetCPUUtilizationPercentage Target % CPU utilization for api service
+## @param autoscaling.targetMemoryUtilizationPercentage Target % memory utilization for api service
 ##
 autoscaling:
   enabled: false    # CURRENTLY IGNORED - NEEDS METRICS SERVICE ON CLUSTER
@@ -297,32 +324,43 @@ resources:
   requests:
     ## @param resources.requests.cpu CPU requested for the nsconsumer container
     ##
-    cpu: 100m
+    cpu: 500m
     ## @param resources.requests.memory Memory requested for the nsconsumer container
     ##
     memory: 512Mi
   limits:
     ## @param resources.limits.cpu Maximum CPU the nsconsumer container may use
     ##
-    cpu: 500m
+    cpu: 1000m
     ## @param resources.limits.memory Maximum memory the nsconsumer container may use
     ##
     memory: 1Gi
 
 ## @section Tomcat Configuration
 tomcat:
-  ## @param tomcat.extraCatalinaOpts Extra JVM options to pass to Tomcat. SEE IMPORTANT NOTES BELOW:
+  ## @param tomcat.extraCatalinaOpts [default: SEE VALUES.YAML] Extra JVM options for Tomcat
+  ## IMPORTANT NOTES:
   ## 1. Do not set JMX-related values here, without first checking they're not already defined in
   ##    tomcat.jmxCatalinaOpts (assuming tomcat.jmxEnabled is true)
   ## 2. You can also set -Xms and/or -Xmx here, but it is safer to set -XX:MaxRAMPercentage instead
   ## 3. Note that -XX:MaxRAMPercentage will be ignored by the JVM if you also set a value for -Xmx
   ##    (i.e. -Xmx takes precedence over MaxRAMPercentage)
   ##
-  ## (extraCatalinaOpts is a yaml list, so each entry must be preceded by a dash (-) and a space. It
+  ## !!! If you override these values below, using a separate file or command line options, those
+  ## overrides will completely replace the default values below. YOU MUST THEREFORE COPY THE
+  ## OPTIONS BELOW AND INCLUDE THEM IN YOUR OVERRIDES, IF YOU WANT TO KEEP THEM !!!
+  ##
+  ## (extraCatalinaOpts is a YAML list, so each entry must be preceded by a dash (-) and a space. It
   ## looks strange when the options also contain dashes, but is correct YAML syntax.)
   ##
   extraCatalinaOpts:
+      ## Allow JVM to use maximum of 75% of available RAM, so you don't need to change this
+      ## each time the memory limit is changed:
     - -XX:MaxRAMPercentage=75
+      ## (faster startup) Scan for CDI beans only here, instead of scanning all classes in the WAR:
+    - -Dtomee.mp.scan.packages=org.dataone.notifications
+      ## (faster startup) Stop running TldScanner across all bundled JARs looking for JSP tag libs:
+    - -Dtomcat.util.scan.StandardJarScanFilter.jarsToSkip=*.jar
 
   ## @param tomcat.jmxEnabled Enable JMX for Tomcat, to inspect JVM usage of CPU, memory, etc.
   ## When JMX is enabled by setting this to 'true', you can view the JMX metrics using a JMX client
@@ -357,7 +395,7 @@ tomcat:
   ##    forwarding from pod:9010 to localhost:9011, expose jmx on pod:9011 and forward from pod:9011
   ##    to localhost:9011)
   ##
-  ## (jmxCatalinaOpts is a yaml list, so each entry must be preceded by a dash (-) and a space. It
+  ## (jmxCatalinaOpts is a YAML list, so each entry must be preceded by a dash (-) and a space. It
   ## looks strange when the options also contain dashes, but is correct YAML syntax.)
   ##
   jmxCatalinaOpts:
@@ -373,12 +411,87 @@ tomcat:
   ##
   remoteDebugEnabled: false
 
-  ## @param tomcat.remoteDebugPort The port to use for remote debugging connections
+  ## @param tomcat.remoteDebugPort The port to use for remote debugging connections.
+  ## Ignored if remoteDebugEnabled is false.
   ##
   remoteDebugPort: 5005
 
+## @section nssource scheduled polling for changes
+nssource:
+  ## @param nssource.remoteDebugEnabled Enable remote debugging for nssource container JVM
+  ##
+  remoteDebugEnabled: false
+
+  ## @param nssource.remoteDebugPort The port to use for remote debugging connections.
+  ## Ignored if remoteDebugEnabled is false.
+  ##
+  remoteDebugPort: 5005
+
+  ## @param nssource.schedule Kubernetes CronJob schedule (UTC)
+  ## See: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#schedule
+  ##         ┌─────────────── minute (0 - 59)
+  ##         │  ┌────────────── hour (0 - 23)
+  ##         │  │  ┌───────────── day of the month (1 - 31)
+  ##         │  │  │ ┌───────────── month (1 - 12)
+  ##         │  │  │ │ ┌───────────── day of the week (0 - 6) (Sunday to Saturday)
+  ##         │  │  │ │ │                              OR sun, mon, tue, wed, thu, fri, sat
+  ##         │  │  │ │ │
+  ##         │  │  │ │ │
+  schedule: "15 11 * * *"
+
+  ## Each source requires a className and may provide its own settings.
+  eventSources:
+    dataset:
+      ## @param nssource.eventSources.dataset.className Dataset event source class
+      className: "org.dataone.notifications.eventsource.data.DataSet"
+      ## @param nssource.eventSources.dataset.solrQueryUrl (REQUIRED) Solr select-all endpoint
+      ## Example: "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
+      solrQueryUrl: ""
+
+  ## @param nssource.extraJavaOpts Additional Java options to pass to the JVM
+  ##
+  extraJavaOpts:
+    - -XX:MaxRAMPercentage=75
+
+  image:
+    ## @param nssource.image.repository Source image repository
+    ##
+    repository: ghcr.io/dataoneorg/notification-source
+    ## @param nssource.image.pullPolicy Source image pull policy
+    ##
+    pullPolicy: IfNotPresent
+    ## @param nssource.image.tag Overrides chart appVersion when nonempty
+    ##
+    tag: ""
+
+  ## Resource requests and limits for the notification source deployment
+  resources:
+    requests:
+      ## @param nssource.resources.requests.cpu CPU requested for the nssource container
+      ##
+      cpu: 100m
+      ## @param nssource.resources.requests.memory Memory requested for the nssource container
+      ##
+      memory: 128Mi
+    limits:
+      ## @param nssource.resources.limits.cpu Maximum CPU the nssource container may use
+      ##
+      cpu: 500m
+      ## @param nssource.resources.limits.memory Maximum memory the nssource container may use
+      ##
+      memory: 500Mi
+
+
 ## @Section Default values for nsconsumer subchart
 nsconsumer:
+  ## @param nsconsumer.remoteDebugEnabled Enable remote debugging for nsconsumer container JVM
+  ##
+  remoteDebugEnabled: false
+
+  ## @param nsconsumer.remoteDebugPort The port to use for remote debugging connections.
+  ## Ignored if remoteDebugEnabled is false.
+  ##
+  remoteDebugPort: 5005
 
   ## @param nsconsumer.replicaCount The number of replicas for the nsconsumer deployment
   ##
@@ -414,10 +527,10 @@ nsconsumer:
     limits:
       ## @param nsconsumer.resources.limits.cpu Maximum CPU the nsconsumer container may use
       ##
-      cpu: 200m
+      cpu: 500m
       ## @param nsconsumer.resources.limits.memory Maximum memory the nsconsumer container may use
       ##
-      memory: 256Mi
+      memory: 500Mi
 
   serviceAccount:
     ## @param nsconsumer.serviceAccount.create Should a service account be created for nsconsumer?
@@ -427,11 +540,18 @@ nsconsumer:
     ##
     name: ""
 
-  ## @param nsconsumer.readinessProbe.enabled Enable the readinessProbe for the nsconsumer container
-  ## @param nsconsumer.readinessProbe.exec.command The command that checks the consumer's readiness file is fresh (<30s old)
-  ## @param nsconsumer.readinessProbe.initialDelaySeconds Seconds to wait after container start before probing
-  ## @param nsconsumer.readinessProbe.periodSeconds How often (in seconds) to perform the probe
-  ## @param nsconsumer.readinessProbe.timeoutSeconds Seconds after which the probe times out
+  ## Readiness Probe
+  ## Periodic probe of container service readiness. If the probe fails, container will be removed
+  ## from service endpoints (but will not be restarted unless livenessProbe fails)
+  ##
+  ## @param nsconsumer.readinessProbe.enabled Enable readinessProbe for container
+  ## @param nsconsumer.readinessProbe.initialDelaySeconds delay after container start before probing
+  ## @param nsconsumer.readinessProbe.exec.command checks the consumer's readiness file is <30s old
+  ## Optional values:
+  ## @param nsconsumer.readinessProbe.periodSeconds Period seconds for readinessProbe
+  ## @param nsconsumer.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+  ## @param nsconsumer.readinessProbe.successThreshold Min consecutive successes for probe OK
+  ## @param nsconsumer.readinessProbe.failureThreshold consecutive fails before container  unhealthy
   ##
   readinessProbe:
     enabled: true
@@ -440,15 +560,19 @@ nsconsumer:
         - /bin/sh
         - -c
         - test $(($(date +%s) - $(stat -c %Y /tmp/rmq-consumer-readiness))) -lt 30
-    initialDelaySeconds: 60
-    periodSeconds: 10
-    timeoutSeconds: 5
+    initialDelaySeconds: 5
+    periodSeconds: 2
+    timeoutSeconds: 2
+    successThreshold: 1
+    failureThreshold: 30
 
   ## @param nsconsumer.livenessProbe.enabled Enable the livenessProbe for the nsconsumer container
-  ## @param nsconsumer.livenessProbe.exec.command The command that checks the consumer's readiness file is fresh (<30s old)
-  ## @param nsconsumer.livenessProbe.initialDelaySeconds Seconds to wait after container start before probing
+  ## @param nsconsumer.livenessProbe.exec.command checks the consumer's readiness file is <30s old
+  ## @param nsconsumer.livenessProbe.initialDelaySeconds delay after container start before probing
   ## @param nsconsumer.livenessProbe.periodSeconds How often (in seconds) to perform the probe
   ## @param nsconsumer.livenessProbe.timeoutSeconds Seconds after which the probe times out
+  ## @param nsconsumer.livenessProbe.successThreshold Minimum consecutive successes for probe OK
+  ## @param nsconsumer.livenessProbe.failureThreshold consecutive fails before container unhealthy
   ##
   livenessProbe:
     enabled: true
@@ -458,8 +582,10 @@ nsconsumer:
       - -c
       - test $(($(date +%s) - $(stat -c %Y /tmp/rmq-consumer-readiness))) -lt 30
     initialDelaySeconds: 90
-    periodSeconds: 10
-    timeoutSeconds: 5
+    periodSeconds: 2
+    timeoutSeconds: 2
+    successThreshold: 1
+    failureThreshold: 30
 
   ## @param nsconsumer.extraEnvVars Optional additional env vars to be added to the container.
   ## Format:
@@ -468,20 +594,171 @@ nsconsumer:
   ##   EXAMPLE_ENV_VAR_2: "example_value_2"
   extraEnvVars: {}
 
-## @section Configuration for the SMTP server used to send email notifications
-emailUtil:
-  ## @param emailUtil.host The hostname of the SMTP server to use for sending emails.
-  host: ADD_HOST
-  ## @param emailUtil.port The port of the SMTP server to use for sending emails.
-  port: 1025
-  auth:
-    ## @param emailUtil.auth.enabled Enable or disable SMTP authentication.
-    enabled: true
-    ## @param emailUtil.auth.existingSecret Secret holding SMTP credentials. This won't be
-    ## created automatically if you don't provide one, so you have to either
-    ## create it manually or reference a secret created by the email service chart.
-    ##
-    existingSecret: ""
+  ## @param nsconsumer.extraJavaOpts Optional additional Java options to be passed to the JVM
+  ## IMPORTANT NOTES:
+  ## 1. If you override these values below, using a separate file or command line options, those
+  ##    overrides will completely replace the default values below. YOU MUST THEREFORE COPY THE
+  ##    OPTIONS BELOW AND INCLUDE THEM IN YOUR OVERRIDES, IF YOU WANT TO KEEP THEM!
+  ## 2. You could set -Xms and/or -Xmx here, but it is safer to set -XX:MaxRAMPercentage instead.
+  ##    Note that -XX:MaxRAMPercentage will be ignored by the JVM if you also set a value for -Xmx
+  ##    (i.e. -Xmx takes precedence over MaxRAMPercentage)
+  ##
+  ## (extraJavaOpts is a YAML LIST, so each entry must be preceded by a DASH (-) and a space. It
+  ## looks strange when the options also contain dashes, but is correct YAML syntax.)
+  ##
+  extraJavaOpts:
+    - -XX:MaxRAMPercentage=75
+
+  ## @Section Notifiers
+  ## The notification service can be configured to use one or more notifiers, which are responsible
+  ## for sending notifications to users based on the messages consumed from the RabbitMQ queue.
+  ## Each is implemented as a {@link org.dataone.notifications.event.notifier.NotificationListener}
+  ## and can be configured with its own settings below. For example, see nsconsumer.notifiers.email,
+  ## which configures the {@link org.dataone.notifications.event.notifier.channel.EmailNotifier}.
+  ##
+  ## IMPORTANT: Each listener must have at least a className defined, which is the fully qualified
+  ## class name of the NotificationListener implementation to use. For example, see:
+  ##   nsconsumer.notifiers.email.className
+  ## which is set to:
+  ##   "org.dataone.notifications.event.notifier.channel.EmailNotifier"
+  ## Entries without a className are ignored.
+  ##
+  notifiers:
+    ## @skip Configuration for the SMTP server used to send email notifications
+    email:
+      ## @param nsconsumer.notifiers.email.className class name of the email notifier to be loaded.
+      ## This is the fully qualified class name of the NotificationListener implementation to use.
+      ## Entries without a className are ignored.
+      ##
+      className: "org.dataone.notifications.event.notifier.channel.EmailNotifier"
+
+      ## @param nsconsumer.notifiers.email.dailyLimit Daily email count limit; disabled if empty
+      ## Resets at midnight UTC and **on ns-consumer pod restart**
+      ##
+      dailyLimit: ""
+
+      ## @param nsconsumer.notifiers.email.host SMTP server hostname to use for sending emails.
+      ##
+      host: ADD_HOST
+
+      ## @param nsconsumer.notifiers.email.port the SMTP server port to use for sending emails.
+      ##
+      port: 1025
+
+      ## @param nsconsumer.notifiers.email.fromAddress email address to use as the "from" address
+      ##
+      fromAddress: "noreply@dataone.org"
+
+      ## @param nsconsumer.notifiers.email.fromName the name to use in the "from" field
+      fromName: "DataONE Notifications"
+
+      ## @skip nsconsumer.notifiers.email.templates Email subject & body templates by resourceType
+      ## Supported types: see {@link org.dataone.notifications.resource.SubscriptionResourceType}
+      ## Available template placeholders that will be replaced in the final subject and/or body:
+      ## {resourceType}, {subscribedPid}, {newPid}.
+      ##
+      ## EXAMPLES:
+      ## templates:
+      ##   datasetChanges:
+      ##     subject: "DataONE Dataset Change"
+      ##     body: |-
+      ##       You subscribed to notifications for action: {resourceType} on the resource with identifier: {subscribedPid}.
+      ##       A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
+      ##   portalMetaChanges:
+      ##     subject: "DataONE Portal Metadata Change"
+      ##     body: |-
+      ##       You subscribed to notifications for Metadata changes on the Portal with identifier: {subscribedPid}.
+      ##       A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
+      ##   citations:
+      ##     subject: "DataONE Citation"
+      ##     body: |-
+      ##       A new Citation has been created for the resource with identifier: {subscribedPid}.
+      ##
+      templates:
+        datasetChanges:
+          subject: "DataONE Dataset Change Notification"
+          body: |-
+            You are currently watching for updates to the dataset with identifier: {subscribedPid}.
+
+            A new version is available at: https://search-sandbox.test.dataone.org/view/{newPid}
+
+        ## NOTE: portalMetaChanges is not yet enabled for subscriptions, and will require testing
+        ## and validation before it can be used in production. The template below is provided for
+        ## completeness only, so we can recognize portalMetaChanges in the ns-source method
+        ## org.dataone.notifications.eventsource.data.DataSet::getResourceType
+        ##
+        portalMetaChanges:
+          subject: "DataONE Portal Metadata Change Notification"
+          body: |-
+            PLACEHOLDER - TO BE EDITED AND TESTED BEFORE USE IN PRODUCTION
+
+      auth:
+        ## @param nsconsumer.notifiers.email.auth.existingSecret SMTP login Secret. Blank if no auth
+        ##
+        ## NOTES:
+        ## 1. If your email SMTP relay does not require a login, then leave existingSecret empty.
+        ##    Otherwise, you must provide the name of a Secret containing the SMTP username and
+        ##    password. This name can reference a Secret you have already created manually, or
+        ##    a secret created by a separate email service helm chart.
+        ## 2. If you are referencing a secret created by a separate email service chart, ensure that
+        ##    usernameKey and passwordKey, below, match the keys used in that secret.
+        ## 3. If you are providing your own Secret, it must contain the exact key names listed
+        ##    in usernameKey and passwordKey, below.
+        ##    EXAMPLE of YAML to create a Secret:
+        ##
+        ##      apiVersion: v1
+        ##      kind: Secret
+        ##      metadata:
+        ##        name: nsconsumer-email-auth
+        ##      type: kubernetes.io/basic-auth
+        ##      stringData:
+        ##        username: "your-user-name-here"
+        ##        password: "your-password-here"
+        ##
+        ##    Save in a file named nsconsumer-email-auth.yaml, then:
+        ##      $ kubectl apply -f nsconsumer-email-auth.yaml
+        ##
+        existingSecret: ""
+
+        ## @param nsconsumer.notifiers.email.auth.usernameKey Key name for username in Secret
+        ## @default username
+        ##
+        usernameKey: username
+
+        ## @param nsconsumer.notifiers.email.auth.passwordKey Key name for password in Secret
+        ## @default password
+        ##
+        passwordKey: password
+
+      accountSvc:
+        ## @param nsconsumer.notifiers.email.accountSvc.url URL for querying account service API
+        ## in order to obtain the email address for a given subject. This is typically the CN
+        ## account service API, and does NOT include a trailing slash; e.g:
+        ##   url: https://cn-sandbox.test.dataone.org/cn/v2/accounts
+        ##
+        url: https://cn-sandbox.test.dataone.org/cn/v2/accounts
+
+        ## @param nsconsumer.notifiers.email.accountSvc.existingSecret name of Secret for API token
+        ## This secret must have been created manually before initial deployment, and must use
+        ## 'token' (without quotes) as the exact key name, e.g.:
+        ##   $ kubectl create secret generic <release-name>-<cn-name>-account-svc-token \
+        ##     --from-literal=token=<your-token-string>
+        ##
+        ## The value of existingSecret would then be "<release-name>-<cn-name>-account-svc-token",
+        ## for example:
+        ##    existingSecret: ns-cnsandbox-account-svc-token
+        ##    existingSecret: ns-cnstage-account-svc-token
+        ##    existingSecret: ns-cnprod-account-svc-token
+        ##
+        existingSecret: ""
+
+        ## @param nsconsumer.notifiers.email.accountSvc.userAgent User-Agent string for API requests
+        ##
+        userAgent: *userAgent
+
+        ## @param nsconsumer.notifiers.email.accountSvc.connectTimeoutSec API connect timeout
+        ##
+        connectTimeoutSec: 10
 
 ## @section RabbitMQ Connection Configuration
 ## (This section does NOT affect the RabbitMQ Operator installation itself.)
@@ -500,7 +777,7 @@ rmq:
     ##
     hostname: "ns-rmq-4-1-3" # TODO: autopopulate if not provided
 
-    ## @param rmq.rmqConnection.port RMQ amqp port
+    ## @param rmq.rmqConnection.port RMQ AMQP port
     ##
     port: "5672"
 
@@ -543,26 +820,26 @@ rmq:
     ##
     enabled: true
 
-    ## @param rmq.rmqOperator.nameOverride REQUIRED partial override for resourcename used for pods, PVCs etc
-    ## Automatically prepends the release name, so the resulting resource name for the pods etc. will
-    ## begin:  <myrelease>-<rabbitmq.nameOverride>-...
+    ## @param rmq.rmqOperator.nameOverride REQUIRED partial override for resource name used for pods, PVCs etc
+    ## Automatically prepends the release name, so the resulting resource name for the
+    ## pods etc. will begin:  <myrelease>-<rabbitmq.nameOverride>-...
     ##
     ## We change this with every change in RabbitMQ app version, so that we can use a new PV/PVC for
-    ## each release. This means each new installation is a fresh install, instead of being an upgrade,
-    ## which would be a lot more onerous (see rabbitMQ docs).
+    ## each release. This means each new installation is a fresh install, instead of being an
+    ## upgrade, which would be a lot more onerous (see RabbitMQ docs).
     ##
-    ## Convention is to use 'rmq', followed by the rabbitmq app version, with periods replaced by
+    ## Convention is to use 'rmq', followed by the RabbitMQ app version, with periods replaced by
     ## dashes; e.g.:
-    ##  nameOverride: "rmq-4-1-3"  ## for rabbitmq app version 4.1.3
+    ##  nameOverride: "rmq-4-1-3"  ## for RabbitMQ app version 4.1.3
     ##
     nameOverride: "rmq-4-1-3"
 
-    ## @param rmq.rmqOperator.replicaCount Number of desired rabbitmq pods (always use an odd number)
+    ## @param rmq.rmqOperator.replicaCount Number of desired RabbitMQ pods (always use an odd number)
     ## see: https://www.rabbitmq.com/docs/clustering#node-count
     ##
     replicaCount: 1
 
-    ## Resource requests and limits for rabbitmq pods (OVERRIDE THESE!)
+    ## Resource requests and limits for RabbitMQ pods (OVERRIDE THESE!)
     ##
     ## NOTE:
     ##   CPU: For production, the ABSOLUTE MINIMUM is 2 CPUs per RabbitMQ node (and 4 CPUs
@@ -600,7 +877,7 @@ rmq:
       ##
       size: 10Gi
 
-    ## @param rmq.rmqOperator.envConfig Additional rabbitmq environment variable settings
+    ## @param rmq.rmqOperator.envConfig Additional RabbitMQ environment variable settings
     ## See:
     ##   https://www.rabbitmq.com/kubernetes/operator/using-operator#env-config
     ##   https://www.rabbitmq.com/docs/configure#customise-environment
@@ -609,7 +886,7 @@ rmq:
     ##     RABBITMQ_USE_LONGNAME: "true"
     envConfig: {}
 
-    ## Additional rabbitmq configuration settings
+    ## Additional RabbitMQ configuration settings
     ## See:
     ##   https://www.rabbitmq.com/docs/configure#config-items
     ##   https://www.rabbitmq.com/docs/production-checklist

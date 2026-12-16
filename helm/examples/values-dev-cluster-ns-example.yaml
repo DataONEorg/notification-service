@@ -18,7 +18,7 @@ ns:
   logLevel: debug
   auth:
     api:
-      baseUrl: https://cn-sandbox.test.dataone.org/cn/v2
+      baseUrl: https://cn-stage.test.dataone.org/cn/v2
       connectTimeoutMilliSec: 10000
       readTimeoutMilliSec: 20000
 
@@ -28,12 +28,12 @@ ns:
     existingSecret: nsdb-cnpg-app
 
 image:
-    pullPolicy: Always
+  tag: develop
+  pullPolicy: Always
 
 tomcat:
-  jmxEnabled: true
   remoteDebugEnabled: true
-  remoteDebugPort: 5005
+  jmxEnabled: true
 
 ingress:
   annotations:
@@ -53,26 +53,86 @@ ingress:
         - *hostname
       secretName: ingress-tls-cert
 
-nsconsumer:
+nssource:
+  remoteDebugEnabled: true
+
+  ## @param nssource.schedule Kubernetes CronJob schedule (UTC)
+  ## See: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#schedule
+  ##         ┌─────────────── minute (0 - 59)
+  ##         │  ┌────────────── hour (0 - 23)
+  ##         │  │  ┌───────────── day of the month (1 - 31)
+  ##         │  │  │ ┌───────────── month (1 - 12)
+  ##         │  │  │ │ ┌───────────── day of the week (0 - 6) (Sunday to Saturday)
+  ##         │  │  │ │ │                              OR sun, mon, tue, wed, thu, fri, sat
+  ##         │  │  │ │ │
+  ##         │  │  │ │ │
+  ##         15 11 * * *
+  ##
+  schedule: "0 9 * * *"    # 09:00 UTC (01:00 PST)
+
+  eventSources:
+    dataset:
+      ## Use local solr for testing - faster indexing turnaround:
+      ##   "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
+      ## Use CN stage solr for regular operations; guarantees email notification links (pointing to
+      ## https://search-stage.test.dataone.org) will work
+      ##   "http://cnstage-solr-headless.cnstage.svc:8983/solr/dataone-index/select-all"
+      ##
+      solrQueryUrl: "http://metacatarctic-solr-headless.arctic.svc:8983/solr/metacat-index/select-all"
+
   image:
+    tag: develop
     pullPolicy: Always
+
+nsconsumer:
+  remoteDebugEnabled: true
+  image:
+    tag: develop
+    pullPolicy: Always
+
+  notifiers:
+    email:
+      ## @param nsconsumer.notifiers.email.dailyLimit Daily email limit; empty disables
+      ## Resets at midnight UTC and **on ns-consumer pod restart**
+      ##
+      dailyLimit: 1000
+
+      # @param nsconsumer.email.host The hostname of the SMTP server to use for sending emails.
+      host: smtp-relay.gmail.com
+
+      # @param nsconsumer.email.port The port of the SMTP server to use for sending emails.
+      port: 587
+
+      ## @param nsconsumer.notifiers.email.fromAddress email address to use as the "from" address
+      ##
+      fromAddress: "noreply+devk8s@dataone.org"
+
+      ## @param nsconsumer.notifiers.email.fromName the name to use in the "from" field
+      fromName: "DataONE Notifications (Dev K8s)"
+
+      # @section nsconsumer.email.auth Configuration for SMTP authentication.
+      auth:
+        ## leave blank - Gmail SMTP relay does not require a login for internal senders
+        existingSecret: ""
+
+        ## @param nsconsumer.notifiers.email.accountSvc.connectTimeoutSec API connect timeout
+        ##
+        connectTimeoutSec: 30
+
+      accountSvc:
+        existingSecret: "ns-cnstage-account-svc-token"
+        url: https://cn-stage.test.dataone.org/cn/v2/accounts
+
+      ## Use search-stage.test.dataone.org to match ns.source.eventSources.dataset.solrQueryUrl
+      templates:
+        datasetChanges:
+          subject: "DataONE Dataset Change Notification"
+          body: |-
+            You are currently watching for updates to the dataset with identifier: {subscribedPid}.
+
+            A new version is available at: https://metacatui.test.dataone.org/view/{newPid}
 
 rmq:
   rmqOperator:
     persistence:
       storageClassName: "csi-cephfs-sc-ephemeral"
-
-emailUtil:
-  # @param emailUtil.host The hostname of the SMTP server to use for sending emails.
-  host: nsmailpit
-  # @param emailUtil.port The port of the SMTP server to use for sending emails.
-  port: 1025
-  # @section emailUtil.auth Configuration for SMTP authentication.
-  auth:
-    # @param emailUtil.auth.enabled Enable or disable SMTP authentication.
-    enabled: true
-    # @param emailUtil.auth.existingSecret Secret holding SMTP credentials. This won't be
-    # created automatically if you don't provide one, so you have to either
-    # create it manually or via some other chart. The mailpit chart creates it automatically,
-    # and then you can just supply the name.
-    existingSecret: "nsmailpit-auth"

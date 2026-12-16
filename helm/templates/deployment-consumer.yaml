@@ -23,6 +23,17 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       serviceAccountName: {{ include "nsconsumer.serviceAccountName" . }}
+      initContainers:
+        - name: wait-for-rabbitmq
+          image: busybox:latest
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w2 "{{ .Values.rmq.rmqConnection.hostname }}" "{{ .Values.rmq.rmqConnection.port }}"; do
+                echo "waiting for rabbitmq..."
+                sleep 2
+              done
       containers:
         - name: nsconsumer
           image: "{{ .Values.nsconsumer.image.repository }}:{{ default .Chart.AppVersion .Values.nsconsumer.image.tag }}"
@@ -34,9 +45,11 @@ spec:
               value: /etc/dataone/notification-service/properties.yaml
             - name: JAVA_TOOL_OPTIONS
               value: >-
+                {{ join " " .Values.nsconsumer.extraJavaOpts }}
                 -Dlog4j2.configurationFile=/etc/dataone/notification-service/log4j2-k8s.xml
-                {{- if .Values.tomcat.remoteDebugEnabled }}
-                  -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:{{ .Values.tomcat.remoteDebugPort }}
+                {{- if .Values.nsconsumer.remoteDebugEnabled }}
+                -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:
+                  {{- .Values.nsconsumer.remoteDebugPort }}
                 {{- end }}
             {{- $secretName := .Values.rmq.rmqConnection.existingSecret }}
             {{- if not $secretName }}
@@ -52,17 +65,33 @@ spec:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key:  {{ .Values.rmq.rmqConnection.rmqPasswordKey }}
-            - name: NS_MESSAGES_HOST
-              value: {{ include "notifications.fullname" . }}
-            - name: NS_MESSAGES_PORT
-              value: {{ .Values.service.port | quote }}
+          {{- $emailAuthSecret := .Values.nsconsumer.notifiers.email.auth.existingSecret }}
+          {{- if $emailAuthSecret }}
+            - name: EMAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $emailAuthSecret }}
+                  key: {{ .Values.nsconsumer.notifiers.email.auth.usernameKey | default "username" }}
+            - name: EMAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $emailAuthSecret }}
+                  key: {{ .Values.nsconsumer.notifiers.email.auth.passwordKey | default "password" }}
+          {{- end }}
+          {{- $acctSvcTokenSecret :=  required "nsconsumer.notifiers.email.accountSvc.existingSecret IS REQUIRED"
+          .Values.nsconsumer.notifiers.email.accountSvc.existingSecret }}
+            - name: ACCOUNT_SERVICE_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $acctSvcTokenSecret }}
+                  key: token
             {{- range $k, $v := .Values.nsconsumer.extraEnvVars }}
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
-          {{- if .Values.tomcat.remoteDebugEnabled }}
+          {{- if .Values.nsconsumer.remoteDebugEnabled }}
           ports:
-            - containerPort: {{ .Values.tomcat.remoteDebugPort }}
+            - containerPort: {{ .Values.nsconsumer.remoteDebugPort }}
               name: jdwp
           {{- end }}
           {{- if .Values.nsconsumer.readinessProbe.enabled }}

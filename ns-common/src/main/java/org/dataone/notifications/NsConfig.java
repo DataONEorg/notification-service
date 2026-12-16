@@ -10,6 +10,7 @@ import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.URL;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -19,6 +20,8 @@ public class NsConfig {
 
     private static final String EXT_CFG_FILE_ENV_VAR = "NS_PROPERTIES_YAML_PATH";
     private static final String DEFAULT_CONFIG_FILE = "properties.yaml";
+    private static final URL DEFAULT_CONFIG_URL =
+        NsConfig.class.getClassLoader().getResource(DEFAULT_CONFIG_FILE);
     private static final String EXTERNAL_CONFIG_FILE =
         "/etc/dataone/notification-service/properties.yaml";
     private static final Logger log = LoggerFactory.getLogger(NsConfig.class);
@@ -29,8 +32,8 @@ public class NsConfig {
     }
 
     /**
-     * Reloads the configuration properties from the YAML file and environment variables.
-     * This method should be called to refresh the configuration if it has changed.
+     * Reloads the configuration properties from the YAML file and environment variables. This
+     * method should be called to refresh the configuration if it has changed.
      */
     public static synchronized void reload() {
         CompositeConfiguration composite = new CompositeConfiguration();
@@ -38,13 +41,13 @@ public class NsConfig {
         String extConfigFilePath = System.getenv(EXT_CFG_FILE_ENV_VAR);
         if (extConfigFilePath == null || extConfigFilePath.trim().isEmpty()) {
             log.info(
-                "No external config file path set in env variable {}. Using defaults from {}",
-                EXT_CFG_FILE_ENV_VAR, DEFAULT_CONFIG_FILE);
+                "No external config file path set in env variable {}. Using defaults from {} ({})",
+                EXT_CFG_FILE_ENV_VAR, DEFAULT_CONFIG_FILE, DEFAULT_CONFIG_URL);
         } else if (!new java.io.File(extConfigFilePath).exists()) {
             log.warn(
                 "Could not load external config file from path {} found in env variable {}. Using"
-                    + " defaults from {} instead",
-                extConfigFilePath, EXT_CFG_FILE_ENV_VAR, DEFAULT_CONFIG_FILE);
+                    + " defaults from {} ({}) instead", extConfigFilePath, EXT_CFG_FILE_ENV_VAR,
+                DEFAULT_CONFIG_FILE, DEFAULT_CONFIG_URL);
         } else {
             log.info(
                 "Loading external config file from path {} found in env variable {}",
@@ -54,22 +57,23 @@ public class NsConfig {
                     .configure(new Parameters().fileBased().setFileName(extConfigFilePath))
                     .getConfiguration();
             } catch (ConfigurationException e) {
-                log.info("Failed to load external config file from path {}: {}; Using defaults from {} instead",
-                    extConfigFilePath, e.getMessage(), DEFAULT_CONFIG_FILE);
+                log.info(
+                    "Failed to load external config file from path {}: {}; Using defaults "
+                        + "from {} ({}) instead", extConfigFilePath, e.getMessage(),
+                    DEFAULT_CONFIG_FILE, DEFAULT_CONFIG_URL);
                 throw new RuntimeException(
                     "Can't load config properties from external config file: "
                         + EXTERNAL_CONFIG_FILE + "; Error: " + e.getMessage(), e);
             }
         }
 
+        // First try to load default YAML from classpath (ns-common resources). If present,
+        // use its URL; otherwise fall back to a file-based lookup of DEFAULT_CONFIG_FILE.
         YAMLConfiguration defaultYamlConfig;
         try {
-            // First try to load default YAML from classpath (ns-common resources). If present,
-            // use its URL; otherwise fall back to a file-based lookup of DEFAULT_CONFIG_FILE.
-            java.net.URL resourceUrl = NsConfig.class.getClassLoader().getResource(DEFAULT_CONFIG_FILE);
-            if (resourceUrl != null) {
+            if (DEFAULT_CONFIG_URL != null) {
                 defaultYamlConfig = new FileBasedConfigurationBuilder<>(YAMLConfiguration.class)
-                    .configure(new Parameters().fileBased().setURL(resourceUrl))
+                    .configure(new Parameters().fileBased().setURL(DEFAULT_CONFIG_URL))
                     .getConfiguration();
             } else {
                 defaultYamlConfig = new FileBasedConfigurationBuilder<>(YAMLConfiguration.class)
@@ -78,7 +82,7 @@ public class NsConfig {
             }
         } catch (ConfigurationException e) {
             throw new RuntimeException(
-                "Can't load config properties from default config file: " + DEFAULT_CONFIG_FILE
+                "Can't load config properties from default config file: " + DEFAULT_CONFIG_URL
                     + "; Error: " + e.getMessage(), e);
         }
 
@@ -88,13 +92,13 @@ public class NsConfig {
         // Then add external YAML overrides, if they exist
         log.info("External config file path: {}", extConfigFilePath);
         if (externalYamlConfig != null) {
-            log.info("External config file loaded successfully from " + 
-            "path {}. Adding to configuration with precedence over defaults.",
+            log.info(
+                "External config file loaded successfully from "
+                    + "path {}. Adding to configuration with precedence over defaults.",
                 extConfigFilePath);
-            log.info("EXTERNAL CONFIGURATION VALUES: \n{}", 
-                getAsString(externalYamlConfig));
+            log.info("EXTERNAL CONFIGURATION VALUES: \n{}", getAsString(externalYamlConfig));
             composite.addConfiguration(externalYamlConfig);
-        }else{
+        } else {
             log.info("No external config file loaded. Skipping addition to configuration.");
         }
 
@@ -113,10 +117,10 @@ public class NsConfig {
         return config;
     }
 
-     /**
+    /**
      * Retrieve environment variable overrides, mapping them to their original YAML keys.
-     * Environment variables use uppercase and replace dots with underscores.
-     * Example: NS_DATABASE_DRIVERCLASSNAME overrides ns.database.driverClassName.
+     * Environment variables use uppercase and replace dots with underscores. Example:
+     * NS_DATABASE_DRIVERCLASSNAME overrides ns.database.driverClassName.
      *
      * @param yamlConfig the Configuration object containing the original YAML properties
      * @return a Map of overridden values, keyed by their corresponding YAML property names.
@@ -153,7 +157,7 @@ public class NsConfig {
             String key = it.next();
             String keyLower = key.toLowerCase();
             boolean isSensitive = redactedKeyEndings.stream().anyMatch(keyLower::endsWith);
-            value = isSensitive? "(redacted)" : config.getString(key);
+            value = isSensitive ? "(redacted)" : config.getString(key);
             sb.append(key).append(": ").append(value).append("\n");
         }
         return sb.toString();

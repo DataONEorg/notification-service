@@ -7,8 +7,9 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.dataone.notifications.api.auth.AuthProvider;
+import org.dataone.notifications.resource.SubscriptionResourceType;
 import org.dataone.notifications.storage.DataRepository;
-import org.dataone.notifications.util.TestUtils;
+import org.dataone.notifications.util.DbTestUtils;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.glassfish.jersey.test.JerseyTest;
 import org.junit.jupiter.api.AfterAll;
@@ -18,7 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -62,12 +63,12 @@ class ApiClientIT extends JerseyTest {
     private static final String DATASETS = URI_PREFIX + SubscriptionResourceType.datasetChanges + "/";
 
     private static SubscriptionResource subscriptionResource;
-    private static PostgreSQLContainer<?> pg;
+    private static PostgreSQLContainer pg;
 
     @BeforeAll
-    static void oneTimeSetUp() {
-        pg = TestUtils.getTestDb();
-        DataRepository dataRepository = TestUtils.getTestDataRepository(pg);
+    static void oneTimeSetUp() throws Exception {
+        pg = DbTestUtils.getTestDb();
+        DataRepository dataRepository = DbTestUtils.getTestDataRepository(pg);
         AuthProvider mockAuthProvider = getAuthProvider();
         subscriptionResource = new SubscriptionResource(mockAuthProvider, dataRepository);
     }
@@ -112,21 +113,25 @@ class ApiClientIT extends JerseyTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges", "citations"})
+    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges", "testType",
+        "testNoType"})
     void post(SubscriptionResourceType resourceType) {
         final String UNIQUE_PID = "urn:pid:unique-" + System.currentTimeMillis();
-        Response response = doPost(VALID_AUTH_HEADER_1, URI_PREFIX +  resourceType + "/" + UNIQUE_PID,
-                                   Response.Status.OK);
+        Response response =
+            doPost(
+                VALID_AUTH_HEADER_1, URI_PREFIX + resourceType + "/" + UNIQUE_PID,
+                Response.Status.OK);
         assertJsonContentType(response);
         String body = getBody(response);
         assertTrue(body.contains(UNIQUE_PID), "body didn't contain expected PID: " + body);
     }
 
     @ParameterizedTest
-    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges", "citations"})
+    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges"})
     void post_nonUnique(SubscriptionResourceType resourceType) {
-        Response response = doPost(VALID_AUTH_HEADER_1, URI_PREFIX +  resourceType + "/" + EXPECTED_PID,
-                                   Response.Status.CONFLICT);
+        Response response = doPost(
+            VALID_AUTH_HEADER_1, URI_PREFIX + resourceType + "/" + EXPECTED_PID,
+            Response.Status.CONFLICT);
         assertJsonContentType(response);
         String body = getBody(response);
         String expectedMsg = "violates unique constraint";
@@ -172,10 +177,12 @@ class ApiClientIT extends JerseyTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges", "citations"})
+    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges"})
     void delete(SubscriptionResourceType resourceType) {
-        Response response = doDelete(VALID_AUTH_HEADER_5, URI_PREFIX +  resourceType + "/" + EXPECTED_PID_5,
-                                     Response.Status.OK);
+        Response response =
+            doDelete(
+                VALID_AUTH_HEADER_5, URI_PREFIX + resourceType + "/" + EXPECTED_PID_5,
+                Response.Status.OK);
         assertJsonContentType(response);
         assertEquals(
             MediaType.APPLICATION_JSON, response.getHeaderString(HttpHeaders.CONTENT_TYPE));
@@ -192,7 +199,8 @@ class ApiClientIT extends JerseyTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges", "citations"})
+    @EnumSource(value = SubscriptionResourceType.class, names = {"datasetChanges", "testType",
+        "testNoType"})
     void testSubscriptionCRUD(SubscriptionResourceType resourceType) {
 
         // actually CRD - currently no need for an update operation
@@ -200,10 +208,10 @@ class ApiClientIT extends JerseyTest {
         final String testPid2 = "urn:node:2_my_api_client_test_pid_2";
 
         // Get count of existing subscriptions for this test user
-        String body = getBody(doGet(VALID_AUTH_HEADER_3, URI_PREFIX +  resourceType, Response.Status.OK));
+        String body =
+            getBody(doGet(VALID_AUTH_HEADER_3, URI_PREFIX + resourceType, Response.Status.OK));
         int startingPids = getPids(body).size();
-        System.out.println("Starting pids: " + startingPids + "; body: " + body);
-
+        log.debug("Starting pids: {}; body: {}", startingPids, body);
         // Add a subscription
         Response response = doPost(
             VALID_AUTH_HEADER_3, URI_PREFIX + resourceType + "/" + testPid1,
@@ -222,20 +230,24 @@ class ApiClientIT extends JerseyTest {
         assertTrue(pids.contains(testPid2), "body didn't contain testPid2: " + body);
 
         // Delete one subscription
-        response = doDelete(VALID_AUTH_HEADER_3, URI_PREFIX +  resourceType + "/" + testPid1, Response.Status.OK);
+        response = doDelete(
+            VALID_AUTH_HEADER_3, URI_PREFIX + resourceType + "/" + testPid1,
+            Response.Status.OK);
         assertJsonContentType(response);
         // then check again
-        body = getBody(doGet(VALID_AUTH_HEADER_3, URI_PREFIX +  resourceType, Response.Status.OK));
+        body = getBody(doGet(VALID_AUTH_HEADER_3, URI_PREFIX + resourceType, Response.Status.OK));
         pids = getPids(body);
         assertEquals(startingPids + 1, pids.size());
         assertFalse(pids.contains(testPid1));
         assertTrue(pids.contains(testPid2));
 
         // Delete the other subscription
-        response = doDelete(VALID_AUTH_HEADER_3, URI_PREFIX +  resourceType + "/" + testPid2, Response.Status.OK);
+        response = doDelete(
+            VALID_AUTH_HEADER_3, URI_PREFIX + resourceType + "/" + testPid2,
+            Response.Status.OK);
         assertJsonContentType(response);
         // then check again
-        body = getBody(doGet(VALID_AUTH_HEADER_3, URI_PREFIX +  resourceType, Response.Status.OK));
+        body = getBody(doGet(VALID_AUTH_HEADER_3, URI_PREFIX + resourceType, Response.Status.OK));
         pids = getPids(body);
         assertEquals(startingPids, pids.size());
         assertFalse(pids.contains(testPid1));
@@ -277,14 +289,14 @@ class ApiClientIT extends JerseyTest {
     }
 
     private void assertJsonContentType(Response response) {
-        assertEquals(MediaType.APPLICATION_JSON,
-                     response.getHeaderString(HttpHeaders.CONTENT_TYPE));
+        assertEquals(
+            MediaType.APPLICATION_JSON,
+            response.getHeaderString(HttpHeaders.CONTENT_TYPE));
     }
 
     private List<String> getPids(String body) {
         String pidsListString = body.substring(body.indexOf('[') + 1, body.indexOf(']'));
-        pidsListString = pidsListString
-            .replaceAll("^\"", "").replaceAll("\"$", "");
+        pidsListString = pidsListString.replaceAll("^\"", "").replaceAll("\"$", "");
         pidsListString = pidsListString.replace("\",\"", "|").replace("\\", "\"");
         String[] pidsArray = pidsListString.split("\\|");
 

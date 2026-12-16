@@ -28,30 +28,50 @@ ns:
 
 ## Use 'pullPolicy: Never' to pull from locally-build images
 ##
-#image:
-#    tag: feature5
-#    pullPolicy: Never
+image:
+    tag: LOCAL
+    pullPolicy: Never
 
-## Use 'pullPolicy: Never' to pull from locally-build images
-##
-#nsconsumer:
-#  image:
-#    tag: feature5
-#    pullPolicy: Never
+tomcat:
+  remoteDebugEnabled: true
+  jmxEnabled: true
 
-emailUtil:
-  host: mailpit
-  port: 1025
-  auth:
-    enabled: true
-    existingSecret: "mailpit-auth"
+nssource:
+  remoteDebugEnabled: true
+  schedule: "15 11 * * *"
+  eventSources:
+    dataset:
+      ## NOTE: Need to set up port forwarding before installing, so that solr is available on
+      ## localhost; e.g.:
+      ##   kubectl port-forward -n brooke svc/metacatbrooke-solr-1 8983:8983
+      ## Also note that the container equivalent of 'localhost' (i.e. on the host machine where
+      ## Rancher Desktop is running) is 'host.docker.internal'
+      ##
+      solrQueryUrl: "http://host.docker.internal:8983/solr/metacat-index/select-all"
 
-    ## After applying the above, add this entry to /etc/hosts file:
-    ##
-    ##   $ echo "127.0.0.1    notifications.local" | sudo tee -a /etc/hosts
-    ##
-    ## Now you can access the notifications service at:
-    ##   http://notifications.local/notifications/metrics/ping
+  ## Use 'pullPolicy: Never' to pull from locally-build images
+  ##
+  image:
+    tag: LOCAL
+    pullPolicy: Never
+
+nsconsumer:
+  remoteDebugEnabled: true
+  ## Use 'pullPolicy: Never' to pull from locally-build images
+  ##
+  image:
+    tag: LOCAL
+    pullPolicy: Never
+
+  notifiers:
+    email:
+      accountSvc:
+        existingSecret: "ns-account-svc-token"
+        connectTimeoutSec: 30
+      host: mailpit
+      port: 1025
+      auth:
+        existingSecret: "mailpit-auth"
 
 rmq:
   rmqOperator:
